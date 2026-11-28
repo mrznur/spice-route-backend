@@ -15,7 +15,7 @@ import java.util.UUID;
 @Tag(name = "Analytics", description = "Rating trends, summaries and branch comparisons")
 @RestController
 @RequestMapping("/api/analytics")
-@PreAuthorize("hasAnyRole('OWNER','MANAGER')")
+@PreAuthorize("hasAnyRole('SUPER_ADMIN','OWNER','MANAGER')")
 public class AnalyticsController {
 
     private final AnalyticsService service;
