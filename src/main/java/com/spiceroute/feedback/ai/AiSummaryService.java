@@ -1,4 +1,3 @@
-
 package com.spiceroute.feedback.ai;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -6,11 +5,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.spiceroute.feedback.branch.BranchService;
 import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.domain.AiSummary;
-import com.spiceroute.feedback.domain.AiUsageLog;
 import com.spiceroute.feedback.domain.Branch;
 import com.spiceroute.feedback.domain.Feedback;
 import com.spiceroute.feedback.repository.AiSummaryRepository;
-import com.spiceroute.feedback.repository.AiUsageLogRepository;
 import com.spiceroute.feedback.repository.BranchRepository;
 import com.spiceroute.feedback.repository.FeedbackSpecs;
 import com.spiceroute.feedback.repository.FeedbackRepository;
@@ -18,16 +15,12 @@ import com.spiceroute.feedback.security.CurrentUser;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HexFormat;
@@ -49,46 +42,34 @@ public class AiSummaryService {
 
     private final FeedbackRepository feedbacks;
     private final AiSummaryRepository summaries;
-    private final AiUsageLogRepository usageLogs;
-    private final AiUsageLogService usageLogService;
     private final BranchService branchService;
     private final BranchRepository branches;
     private final GeminiClient gemini;
-    private final int dailyLimit;
-    private final ZoneId quotaZone;
+    private final AiSummaryTransactionService transactionService;
 
     private final ObjectMapper mapper = new ObjectMapper();
 
     public AiSummaryService(
             FeedbackRepository feedbacks,
             AiSummaryRepository summaries,
-            AiUsageLogRepository usageLogs,
-            AiUsageLogService usageLogService,
             BranchService branchService,
             BranchRepository branches,
             GeminiClient gemini,
-            @Value("${app.ai.daily-limit:20}") int dailyLimit,
-            @Value("${app.ai.quota-timezone:Asia/Dhaka}") String quotaTimezone
+            AiSummaryTransactionService transactionService
     ) {
         this.feedbacks = feedbacks;
         this.summaries = summaries;
-        this.usageLogs = usageLogs;
-        this.usageLogService = usageLogService;
         this.branchService = branchService;
         this.branches = branches;
         this.gemini = gemini;
-
-        if (dailyLimit < 1) {
-            throw new IllegalArgumentException(
-                    "AI daily limit must be at least 1"
-            );
-        }
-
-        this.dailyLimit = dailyLimit;
-        this.quotaZone = ZoneId.of(quotaTimezone);
+        this.transactionService = transactionService;
     }
 
-    @Transactional
+    /**
+     * Coordinates the AI summary workflow.
+     *
+     * No database transaction is held while Gemini is running.
+     */
     public AiSummaryResponse summarise(AiSummaryRequest req) {
         UUID userId = CurrentUser.get().userId();
 
@@ -175,13 +156,14 @@ public class AiSummaryService {
         String inputHash = hash(stripped);
 
         // First cache check: common cache hits do not consume quota.
-        var cached = summaries.findByRestaurantIdAndBranchIdAndDateFromAndDateToAndInputHash(
-                restaurantId,
-                req.branchId(),
-                req.dateFrom(),
-                req.dateTo(),
-                inputHash
-        );
+        var cached = summaries
+                .findByRestaurantIdAndBranchIdAndDateFromAndDateToAndInputHash(
+                        restaurantId,
+                        req.branchId(),
+                        req.dateFrom(),
+                        req.dateTo(),
+                        inputHash
+                );
 
         if (cached.isPresent()) {
             log.debug(
@@ -194,104 +176,78 @@ public class AiSummaryService {
             return toResponse(cached.get(), true, stripped);
         }
 
-        // Serialize quota checks for this restaurant.
-        // This method must run inside the current transaction.
-        usageLogService.lockRestaurant(restaurantId);
+        // Reserve quota in a short transaction.
+        // This also performs a second cache check under the restaurant lock.
+        AiSummaryTransactionService.ReservationResult reservation =
+                transactionService.reserveQuota(
+                        restaurantId,
+                        req.branchId(),
+                        req.dateFrom(),
+                        req.dateTo(),
+                        inputHash
+                );
 
-        // Recheck cache after acquiring the lock.
-        // Another request may have generated this summary while we waited.
-        cached = summaries.findByRestaurantIdAndBranchIdAndDateFromAndDateToAndInputHash(
-                restaurantId,
-                req.branchId(),
-                req.dateFrom(),
-                req.dateTo(),
-                inputHash
-        );
-
-        if (cached.isPresent()) {
+        if (reservation.isCached()) {
             log.debug(
                     "AI summary cache hit after waiting for restaurant lock: {}",
                     restaurantId
             );
 
-            return toResponse(cached.get(), true, stripped);
-        }
-
-        // Check this restaurant's usage for the current local calendar day.
-        LocalDate today = LocalDate.now(quotaZone);
-
-        Instant dayStart = today
-                .atStartOfDay(quotaZone)
-                .toInstant();
-
-        Instant nextDayStart = today
-                .plusDays(1)
-                .atStartOfDay(quotaZone)
-                .toInstant();
-
-        long usedToday = usageLogs
-                .countByRestaurantIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(
-                        restaurantId,
-                        dayStart,
-                        nextDayStart
-                );
-
-        if (usedToday >= dailyLimit) {
-            throw new ApiException(
-                    HttpStatus.TOO_MANY_REQUESTS,
-                    "This restaurant has reached its daily AI summary limit. "
-                            + "Please try again tomorrow."
+            return toResponse(
+                    reservation.cachedSummary(),
+                    true,
+                    stripped
             );
         }
 
-        // Build prompt and call Gemini.
-        String prompt = AiPromptBuilder.build(stripped);
-
-        GeminiClient.GeminiResult result;
-
-        AiUsageLog usageLog = new AiUsageLog();
-        usageLog.setRestaurantId(restaurantId);
+        UUID reservationId = reservation.reservationId();
 
         try {
-            result = gemini.generate(prompt);
-            usageLog.setInputTokens(result.inputTokens());
-            usageLog.setOutputTokens(result.outputTokens());
-            usageLog.setStatus("COMPLETED");
+            // The reservation transaction has committed.
+            // Gemini therefore runs without an open database transaction.
+            String prompt = AiPromptBuilder.build(stripped);
+
+            GeminiClient.GeminiResult result = gemini.generate(prompt);
+
+            // Validate and sanitize Gemini output before persistence.
+            String safeResult = sanitizeResult(result.text(), stripped);
+
+            AiSummary summary = new AiSummary();
+            summary.setRestaurantId(restaurantId);
+            summary.setBranchId(req.branchId());
+            summary.setRequestedBy(userId);
+            summary.setDateFrom(req.dateFrom());
+            summary.setDateTo(req.dateTo());
+            summary.setInputHash(inputHash);
+            summary.setCommentCount(stripped.size());
+            summary.setResult(safeResult);
+            summary.setStatus("COMPLETED");
+
+            // Save the summary and complete the reservation atomically.
+            AiSummary savedSummary = transactionService.completeReservation(
+                    reservationId,
+                    summary,
+                    result.inputTokens(),
+                    result.outputTokens()
+            );
+
+            return toResponse(savedSummary, false, stripped);
+
         } catch (RuntimeException ex) {
-            // Persist failure independently so it survives transaction rollback.
+            // The Gemini or completion transaction has already returned
+            // or rolled back before this separate transaction is started.
             try {
-                usageLogService.recordFailure(restaurantId);
+                transactionService.failReservation(reservationId);
             } catch (RuntimeException loggingEx) {
                 log.error(
-                        "Could not persist failed AI usage log for restaurant {}",
-                        restaurantId,
+                        "Could not mark AI reservation {} as FAILED",
+                        reservationId,
                         loggingEx
                 );
             }
 
             throw ex;
         }
-
-        // Validate and sanitize Gemini output before persistence.
-        String safeResult = sanitizeResult(result.text(), stripped);
-
-        AiSummary summary = new AiSummary();
-        summary.setRestaurantId(restaurantId);
-        summary.setBranchId(req.branchId());
-        summary.setRequestedBy(userId);
-        summary.setDateFrom(req.dateFrom());
-        summary.setDateTo(req.dateTo());
-        summary.setInputHash(inputHash);
-        summary.setCommentCount(stripped.size());
-        summary.setResult(safeResult);
-        summary.setStatus("COMPLETED");
-
-        summaries.save(summary);
-
-        usageLog.setSummaryId(summary.getId());
-        usageLogs.save(usageLog);
-
-        return toResponse(summary, false, stripped);
     }
 
     private String sanitizeResult(

@@ -15,7 +15,7 @@ public class AiUsageLog {
     @Column(name = "restaurant_id", nullable = false, updatable = false)
     private UUID restaurantId;
 
-    @Column(name = "summary_id", updatable = false)
+    @Column(name = "summary_id")
     private UUID summaryId;
 
     @Column(name = "input_tokens", nullable = false)
