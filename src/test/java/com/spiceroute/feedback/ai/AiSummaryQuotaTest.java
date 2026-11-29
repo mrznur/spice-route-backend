@@ -25,7 +25,6 @@ import com.spiceroute.feedback.domain.Branch;
 import com.spiceroute.feedback.domain.Feedback;
 import com.spiceroute.feedback.domain.Role;
 import com.spiceroute.feedback.repository.AiSummaryRepository;
-import com.spiceroute.feedback.repository.AiUsageLogRepository;
 import com.spiceroute.feedback.repository.BranchRepository;
 import com.spiceroute.feedback.repository.FeedbackRepository;
 import com.spiceroute.feedback.security.AuthPrincipal;
@@ -40,6 +39,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @SpringBootTest(properties = "app.ai.daily-limit=2")
 @ActiveProfiles("test")
@@ -55,10 +55,7 @@ class AiSummaryQuotaTest {
     private AiSummaryRepository summaries;
 
     @MockitoBean
-    private AiUsageLogRepository usageLogs;
-
-    @MockitoBean
-    private AiUsageLogService usageLogService;
+    private AiSummaryTransactionService transactionService;
 
     @MockitoBean
     private BranchService branchService;
@@ -85,13 +82,16 @@ class AiSummaryQuotaTest {
         mockFeedback();
         mockCacheMiss(restaurantId, branchId);
 
-        when(usageLogs
-                .countByRestaurantIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(
-                        eq(restaurantId),
-                        any(Instant.class),
-                        any(Instant.class)
-                ))
-                .thenReturn(2L);
+        when(transactionService.reserveQuota(
+                eq(restaurantId),
+                eq(branchId),
+                any(LocalDate.class),
+                any(LocalDate.class),
+                anyString()
+        )).thenThrow(new ApiException(
+                HttpStatus.TOO_MANY_REQUESTS,
+                "Daily AI summary limit reached"
+        ));
 
         ApiException exception = assertThrows(
                 ApiException.class,
@@ -111,19 +111,23 @@ class AiSummaryQuotaTest {
         UUID restaurantId = UUID.randomUUID();
         UUID branchId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
+        UUID reservationId = UUID.randomUUID();
 
         authenticateOwner(userId, restaurantId);
         mockBranch(restaurantId, branchId);
         mockFeedback();
         mockCacheMiss(restaurantId, branchId);
 
-        when(usageLogs
-                .countByRestaurantIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(
-                        eq(restaurantId),
-                        any(Instant.class),
-                        any(Instant.class)
-                ))
-                .thenReturn(1L);
+        when(transactionService.reserveQuota(
+                eq(restaurantId),
+                eq(branchId),
+                any(LocalDate.class),
+                any(LocalDate.class),
+                anyString()
+        )).thenReturn(new AiSummaryTransactionService.ReservationResult(
+                null,
+                reservationId
+        ));
 
         String validGeminiJson = """
                 {
@@ -136,22 +140,54 @@ class AiSummaryQuotaTest {
                 """;
 
         when(gemini.generate(anyString()))
-                .thenReturn(new GeminiClient.GeminiResult(
-                        validGeminiJson,
-                        100,
-                        50
-                ));
+                .thenAnswer(invocation -> {
+                    assertFalse(
+                            TransactionSynchronizationManager
+                                    .isActualTransactionActive(),
+                            "Gemini must run outside a database transaction"
+                    );
+
+                    return new GeminiClient.GeminiResult(
+                            validGeminiJson,
+                            100,
+                            50
+                    );
+                });
+
+        AiSummary savedSummary = mockSavedSummary(branchId);
+
+        when(transactionService.completeReservation(
+                eq(reservationId),
+                any(AiSummary.class),
+                eq(100),
+                eq(50)
+        )).thenReturn(savedSummary);
 
         AiSummaryResponse response =
                 aiSummaryService.summarise(request(branchId));
 
         assertFalse(response.cached());
 
+        verify(transactionService).reserveQuota(
+                eq(restaurantId),
+                eq(branchId),
+                any(LocalDate.class),
+                any(LocalDate.class),
+                anyString()
+        );
+
         verify(gemini).generate(anyString());
+
+        verify(transactionService).completeReservation(
+                eq(reservationId),
+                any(AiSummary.class),
+                eq(100),
+                eq(50)
+        );
     }
 
     @Test
-    void returnsCachedSummaryEvenWhenDailyLimitHasBeenReached() {
+    void returnsCachedSummaryWithoutReservingQuota() {
         UUID restaurantId = UUID.randomUUID();
         UUID branchId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
@@ -206,16 +242,49 @@ class AiSummaryQuotaTest {
         assertEquals(1, response.praises().size());
         assertEquals("Great food", response.praises().get(0).finding());
 
-        // A cache hit must bypass quota counting and Gemini entirely.
-        verify(usageLogs, never())
-                .countByRestaurantIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(
-                        eq(restaurantId),
-                        any(Instant.class),
-                        any(Instant.class)
-                );
+        verify(transactionService, never()).reserveQuota(
+                any(UUID.class),
+                any(UUID.class),
+                any(LocalDate.class),
+                any(LocalDate.class),
+                anyString()
+        );
 
-        verify(usageLogService, never()).lockRestaurant(restaurantId);
         verify(gemini, never()).generate(anyString());
+    }
+
+    @Test
+    void marksReservationFailedWhenGeminiThrowsException() {
+        UUID restaurantId = UUID.randomUUID();
+        UUID branchId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        UUID reservationId = UUID.randomUUID();
+
+        authenticateOwner(userId, restaurantId);
+        mockBranch(restaurantId, branchId);
+        mockFeedback();
+        mockCacheMiss(restaurantId, branchId);
+
+        when(transactionService.reserveQuota(
+                eq(restaurantId),
+                eq(branchId),
+                any(LocalDate.class),
+                any(LocalDate.class),
+                anyString()
+        )).thenReturn(new AiSummaryTransactionService.ReservationResult(
+                null,
+                reservationId
+        ));
+
+        when(gemini.generate(anyString()))
+                .thenThrow(new RuntimeException("Gemini unavailable"));
+
+        assertThrows(
+                RuntimeException.class,
+                () -> aiSummaryService.summarise(request(branchId))
+        );
+
+        verify(transactionService).failReservation(reservationId);
     }
 
     private void authenticateOwner(UUID userId, UUID restaurantId) {
@@ -269,6 +338,29 @@ class AiSummaryQuotaTest {
                         anyString()
                 ))
                 .thenReturn(Optional.empty());
+    }
+
+    private AiSummary mockSavedSummary(UUID branchId) {
+        AiSummary summary = org.mockito.Mockito.mock(AiSummary.class);
+
+        when(summary.getId()).thenReturn(UUID.randomUUID());
+        when(summary.getBranchId()).thenReturn(branchId);
+        when(summary.getDateFrom()).thenReturn(LocalDate.of(2026, 11, 28));
+        when(summary.getDateTo()).thenReturn(LocalDate.of(2026, 11, 28));
+        when(summary.getCommentCount()).thenReturn(5);
+        when(summary.getCreatedAt())
+                .thenReturn(Instant.parse("2026-11-28T10:00:00Z"));
+        when(summary.getResult()).thenReturn("""
+                {
+                  "overallSentiment": "positive",
+                  "praises": [],
+                  "complaints": [],
+                  "recurringIssues": [],
+                  "suggestions": []
+                }
+                """);
+
+        return summary;
     }
 
     private AiSummaryRequest request(UUID branchId) {
