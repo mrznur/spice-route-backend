@@ -19,3 +19,7 @@ app:
     quota-timezone: ${AI_QUOTA_TIMEZONE:Asia/Dhaka}
   gemini:
     api-key: disabled
+  jwt:
+    secret: test-only-secret-key-that-is-at-least-32-bytes-long
+    access-minutes: 15
+    refresh-days: 7
