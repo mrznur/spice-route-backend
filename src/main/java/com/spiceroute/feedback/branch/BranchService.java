@@ -4,10 +4,13 @@ package com.spiceroute.feedback.branch;
 import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.domain.Branch;
 import com.spiceroute.feedback.domain.ManagerBranch;
+import com.spiceroute.feedback.domain.Restaurant;
+import com.spiceroute.feedback.domain.RestaurantStatus;
 import com.spiceroute.feedback.domain.Role;
 import com.spiceroute.feedback.repository.BranchRepository;
 import com.spiceroute.feedback.repository.DiningTableRepository;
 import com.spiceroute.feedback.repository.ManagerBranchRepository;
+import com.spiceroute.feedback.repository.RestaurantRepository;
 import com.spiceroute.feedback.security.AuthPrincipal;
 import com.spiceroute.feedback.security.CurrentUser;
 import org.springframework.http.HttpStatus;
@@ -23,15 +26,18 @@ public class BranchService {
     private final BranchRepository branches;
     private final ManagerBranchRepository managerBranches;
     private final DiningTableRepository tables;
+    private final RestaurantRepository restaurants;
 
     public BranchService(
             BranchRepository branches,
             ManagerBranchRepository managerBranches,
-            DiningTableRepository tables
+            DiningTableRepository tables,
+            RestaurantRepository restaurants
     ) {
         this.branches = branches;
         this.managerBranches = managerBranches;
         this.tables = tables;
+        this.restaurants = restaurants;
     }
 
     @Transactional(readOnly = true)
@@ -66,8 +72,37 @@ public class BranchService {
 
     @Transactional
     public BranchResponse create(BranchRequest req) {
+        AuthPrincipal me = CurrentUser.get();
+        UUID restaurantId;
+
+        if (me.role() == Role.SUPER_ADMIN) {
+            restaurantId = req.restaurantId();
+
+            if (restaurantId == null) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        "Restaurant ID is required for SUPER_ADMIN"
+                );
+            }
+
+            Restaurant restaurant = restaurants.findById(restaurantId)
+                    .orElseThrow(() -> new ApiException(
+                            HttpStatus.NOT_FOUND,
+                            "Restaurant not found"
+                    ));
+
+            if (restaurant.getStatus() != RestaurantStatus.ACTIVE) {
+                throw new ApiException(
+                        HttpStatus.CONFLICT,
+                        "Cannot create a branch for a suspended restaurant"
+                );
+            }
+        } else {
+            restaurantId = CurrentUser.restaurantId();
+        }
+
         Branch branch = new Branch();
-        branch.setRestaurantId(CurrentUser.restaurantId());
+        branch.setRestaurantId(restaurantId);
         branch.setName(req.name().trim());
         branch.setAddress(req.address() == null ? null : req.address().trim());
 
@@ -92,9 +127,18 @@ public class BranchService {
 
     @Transactional
     public void delete(UUID id) {
-        Branch branch = branches.findByIdAndRestaurantId(
-                        id, CurrentUser.restaurantId())
-                .orElseThrow(BranchService::notFound);
+        AuthPrincipal me = CurrentUser.get();
+
+        Branch branch;
+
+        if (me.role() == Role.SUPER_ADMIN) {
+            branch = branches.findById(id)
+                    .orElseThrow(BranchService::notFound);
+        } else {
+            branch = branches.findByIdAndRestaurantId(
+                            id, CurrentUser.restaurantId())
+                    .orElseThrow(BranchService::notFound);
+        }
 
         long activeTables = tables.countByBranchIdAndActiveTrue(branch.getId());
 

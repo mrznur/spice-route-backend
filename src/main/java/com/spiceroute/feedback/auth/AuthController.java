@@ -106,17 +106,20 @@ public class AuthController {
     }
 
     @PostMapping("/logout")
-    public ResponseEntity<Void> logout(
-            @CookieValue(name = "refreshToken", required = false)
-            String refreshToken
-    ) {
+     public ResponseEntity<Void> logout(
+        @CookieValue(name = "refreshToken", required = false)
+        String refreshToken
+) {
+    HttpHeaders headers = new HttpHeaders();
+
+    try {
         authService.logout(refreshToken);
-
-        HttpHeaders headers = new HttpHeaders();
+    } finally {
         authCookieService.clearAuthCookies(headers);
-
-        return ResponseEntity.noContent()
-                .headers(headers)
-                .build();
     }
+
+    return ResponseEntity.noContent()
+            .headers(headers)
+            .build();
+}
 }

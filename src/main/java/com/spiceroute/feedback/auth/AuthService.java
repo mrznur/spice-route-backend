@@ -88,7 +88,14 @@ public class AuthService {
         String email = req.email().trim().toLowerCase();
         String lockKey = "login:" + email;
 
-        // 10 failed attempts within 15 minutes -> locked out
+        // Check the limit before querying the database.
+        if (limiter.isLockedOut(lockKey)) {
+            throw new ApiException(
+                    HttpStatus.TOO_MANY_REQUESTS,
+                    "Too many failed login attempts. Try again in 15 minutes."
+            );
+        }
+
         User user = users.findByEmail(email)
                 .orElseThrow(() -> {
                     limiter.recordFailure(lockKey);
@@ -97,13 +104,6 @@ public class AuthService {
                             "Invalid email or password"
                     );
                 });
-
-        if (limiter.isLockedOut(lockKey)) {
-            throw new ApiException(
-                    HttpStatus.TOO_MANY_REQUESTS,
-                    "Too many failed login attempts. Try again in 15 minutes."
-            );
-        }
 
         if (!encoder.matches(req.password(), user.getPasswordHash())) {
             limiter.recordFailure(lockKey);

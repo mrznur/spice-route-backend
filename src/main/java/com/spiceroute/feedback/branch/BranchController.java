@@ -21,13 +21,13 @@ public class BranchController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('OWNER','MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','OWNER','MANAGER')")
     public List<BranchResponse> list() {
         return service.list();
     }
 
     @PostMapping
-    @PreAuthorize("hasRole('OWNER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','OWNER')")
     @ResponseStatus(HttpStatus.CREATED)
     public BranchResponse create(@Valid @RequestBody BranchRequest req) {
         return service.create(req);
@@ -40,7 +40,7 @@ public class BranchController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('OWNER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','OWNER')")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable UUID id) {
         service.delete(id);
