@@ -41,6 +41,10 @@ app:
     model: ${GEMINI_MODEL:gemini-flash-lite-latest}
     timeout-seconds: ${GEMINI_TIMEOUT:20}
 
+  cookie:
+    secure: true
+    same-site: Strict
+
   jwt:
     secret: ${JWT_SECRET}
     access-minutes: 15
