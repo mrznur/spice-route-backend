@@ -1,3 +1,4 @@
+
 package com.spiceroute.feedback.qr;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -16,7 +17,7 @@ import java.util.UUID;
 @Tag(name = "QR Codes", description = "Download QR codes as PNG or PDF")
 @RestController
 @RequestMapping("/api")
-@PreAuthorize("hasAnyRole('OWNER','MANAGER')")
+@PreAuthorize("hasAnyRole('SUPER_ADMIN','OWNER','MANAGER')")
 public class QrController {
 
     private final QrDownloadService service;
