@@ -47,7 +47,7 @@ app:
     refresh-days: 7
   superadmin:
     email: ${SUPERADMIN_EMAIL:admin@spiceroute.local}
-    password: ${SUPERADMIN_PASSWORD:ChangeMe123!}
+    password: ${SUPERADMIN_PASSWORD:}
   cors:
     allowed-origins: ${CORS_ORIGINS:http://localhost:3000}
   cookie:

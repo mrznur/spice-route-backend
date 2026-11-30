@@ -1,3 +1,4 @@
+
 package com.spiceroute.feedback.restaurant;
 
 import com.spiceroute.feedback.domain.Restaurant;
@@ -10,11 +11,19 @@ public record RestaurantResponse(
         String name,
         String slug,
         String status,
-        Instant createdAt
+        Instant createdAt,
+        String logoUrl,
+        String primaryColor
 ) {
     public static RestaurantResponse from(Restaurant r) {
         return new RestaurantResponse(
-                r.getId(), r.getName(), r.getSlug(),
-                r.getStatus().name(), r.getCreatedAt());
+                r.getId(),
+                r.getName(),
+                r.getSlug(),
+                r.getStatus().name(),
+                r.getCreatedAt(),
+                r.getLogoUrl(),
+                r.getPrimaryColor()
+        );
     }
 }

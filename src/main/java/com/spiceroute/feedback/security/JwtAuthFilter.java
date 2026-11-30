@@ -95,14 +95,22 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     }
 
     private boolean canAccessRestaurant(User user) {
-        if (user.getRestaurantId() == null) {
-            return true;
-        }
+    if (user.getRole() == null) {
+        return false;
+    }
 
-        Restaurant restaurant = restaurants.findById(user.getRestaurantId())
-                .orElse(null);
+    if (user.getRole() == com.spiceroute.feedback.domain.Role.SUPER_ADMIN) {
+        return user.getRestaurantId() == null;
+    }
 
-        return restaurant != null
-                && restaurant.getStatus() != RestaurantStatus.SUSPENDED;
+    if (user.getRestaurantId() == null) {
+        return false;
+    }
+
+    Restaurant restaurant = restaurants.findById(user.getRestaurantId())
+            .orElse(null);
+
+    return restaurant != null
+            && restaurant.getStatus() != RestaurantStatus.SUSPENDED;
     }
 }
