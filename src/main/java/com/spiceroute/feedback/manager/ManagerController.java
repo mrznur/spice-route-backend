@@ -12,7 +12,7 @@ import java.util.UUID;
 @Tag(name = "Managers", description = "Manager accounts and branch assignments")
 @RestController
 @RequestMapping("/api/managers")
-@PreAuthorize("hasRole('OWNER')")
+@PreAuthorize("hasAnyRole('OWNER', 'SUPER_ADMIN')")
 public class ManagerController {
 
     private final ManagerService service;

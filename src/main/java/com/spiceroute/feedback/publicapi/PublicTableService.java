@@ -1,3 +1,4 @@
+
 package com.spiceroute.feedback.publicapi;
 
 import com.spiceroute.feedback.common.ApiException;
@@ -31,12 +32,21 @@ public class PublicTableService {
     public PublicTableInfo resolve(String qrToken) {
         DiningTable table = tables.findByQrToken(qrToken).filter(DiningTable::isActive)
                 .orElseThrow(PublicTableService::notFound);
+
         Branch branch = branches.findById(table.getBranchId()).filter(Branch::isActive)
                 .orElseThrow(PublicTableService::notFound);
+
         Restaurant restaurant = restaurants.findById(branch.getRestaurantId())
                 .filter(r -> r.getStatus() == RestaurantStatus.ACTIVE)
                 .orElseThrow(PublicTableService::notFound);
-        return new PublicTableInfo(restaurant.getName(), branch.getName(), table.getLabel());
+
+        return new PublicTableInfo(
+                restaurant.getName(),
+                branch.getName(),
+                table.getLabel(),
+                restaurant.getLogoUrl(),
+                restaurant.getPrimaryColor()
+        );
     }
 
     private static ApiException notFound() {
