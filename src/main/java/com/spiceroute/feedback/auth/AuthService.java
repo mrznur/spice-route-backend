@@ -1,6 +1,7 @@
 
 package com.spiceroute.feedback.auth;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
@@ -27,6 +28,10 @@ import io.jsonwebtoken.JwtException;
 
 @Service
 public class AuthService {
+
+    private static final int REGISTRATION_MAX_ATTEMPTS = 5;
+    private static final Duration REGISTRATION_WINDOW =
+            Duration.ofHours(1);
 
     private final UserRepository users;
     private final RestaurantRepository restaurants;
@@ -55,7 +60,25 @@ public class AuthService {
     }
 
     @Transactional
-    public AuthResponse registerOwner(RegisterRequest req) {
+    public AuthResponse registerOwner(RegisterRequest req, String clientIp) {
+
+        String ip = clientIp == null || clientIp.isBlank()
+                ? "unknown"
+                : clientIp;
+
+        String rateLimitKey = "register-owner:" + ip;
+
+        if (!limiter.tryAcquire(
+                rateLimitKey,
+                REGISTRATION_MAX_ATTEMPTS,
+                REGISTRATION_WINDOW
+        )) {
+            throw new ApiException(
+                    HttpStatus.TOO_MANY_REQUESTS,
+                    "Too many registration attempts. Try again later."
+            );
+        }
+
         String email = req.email().trim().toLowerCase();
 
         if (users.existsByEmail(email)) {
@@ -88,7 +111,6 @@ public class AuthService {
         String email = req.email().trim().toLowerCase();
         String lockKey = "login:" + email;
 
-        // Check the limit before querying the database.
         if (limiter.isLockedOut(lockKey)) {
             throw new ApiException(
                     HttpStatus.TOO_MANY_REQUESTS,
@@ -149,8 +171,6 @@ public class AuthService {
                 ));
 
         if (stored.isUsed()) {
-            // Independent transaction: this revocation survives
-            // the Unauthorized exception and outer transaction rollback.
             revocationService.revokeAllForUser(stored.getUserId());
 
             throw new ApiException(
@@ -166,13 +186,9 @@ public class AuthService {
             );
         }
 
-        // Atomic single-use check: only one concurrent request can consume
-        // this token. A competing request receives 0.
         int consumed = refreshTokens.consumeIfUnused(stored.getId());
 
         if (consumed == 0) {
-            // Another request already consumed it. Revoke all sessions.
-            // This independent transaction survives the exception below.
             revocationService.revokeAllForUser(stored.getUserId());
 
             throw new ApiException(
@@ -219,9 +235,6 @@ public class AuthService {
         }
     }
 
-    /**
-     * Disabled accounts and suspended restaurants cannot sign in or refresh.
-     */
     private void assertCanSignIn(User user) {
         if (!user.isActive()) {
             throw new ApiException(

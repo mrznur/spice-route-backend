@@ -3,6 +3,7 @@ package com.spiceroute.feedback.auth;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -41,9 +42,13 @@ public class AuthController {
     @PostMapping("/register-owner")
     @ResponseStatus(HttpStatus.CREATED)
     public ResponseEntity<AuthResponse.UserInfo> register(
-            @Valid @RequestBody RegisterRequest req
+            @Valid @RequestBody RegisterRequest req,
+            HttpServletRequest request
     ) {
-        AuthResponse response = authService.registerOwner(req);
+        AuthResponse response = authService.registerOwner(
+                req,
+                request.getRemoteAddr()
+        );
 
         HttpHeaders headers = new HttpHeaders();
         authCookieService.addAuthCookies(
@@ -106,20 +111,20 @@ public class AuthController {
     }
 
     @PostMapping("/logout")
-     public ResponseEntity<Void> logout(
-        @CookieValue(name = "refreshToken", required = false)
-        String refreshToken
-) {
-    HttpHeaders headers = new HttpHeaders();
+    public ResponseEntity<Void> logout(
+            @CookieValue(name = "refreshToken", required = false)
+            String refreshToken
+    ) {
+        HttpHeaders headers = new HttpHeaders();
 
-    try {
-        authService.logout(refreshToken);
-    } finally {
-        authCookieService.clearAuthCookies(headers);
+        try {
+            authService.logout(refreshToken);
+        } finally {
+            authCookieService.clearAuthCookies(headers);
+        }
+
+        return ResponseEntity.noContent()
+                .headers(headers)
+                .build();
     }
-
-    return ResponseEntity.noContent()
-            .headers(headers)
-            .build();
-}
 }
