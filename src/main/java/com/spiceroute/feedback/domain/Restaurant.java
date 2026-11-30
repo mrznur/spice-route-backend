@@ -1,3 +1,4 @@
+
 package com.spiceroute.feedback.domain;
 
 import jakarta.persistence.*;
@@ -21,6 +22,12 @@ public class Restaurant {
     @Column(name = "owner_id")
     private UUID ownerId;
 
+    @Column(name = "logo_url", length = 500)
+    private String logoUrl;
+
+    @Column(name = "primary_color", length = 7)
+    private String primaryColor;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private RestaurantStatus status = RestaurantStatus.ACTIVE;
@@ -40,6 +47,10 @@ public class Restaurant {
     public void setSlug(String slug) { this.slug = slug; }
     public UUID getOwnerId() { return ownerId; }
     public void setOwnerId(UUID ownerId) { this.ownerId = ownerId; }
+    public String getLogoUrl() { return logoUrl; }
+    public void setLogoUrl(String logoUrl) { this.logoUrl = logoUrl; }
+    public String getPrimaryColor() { return primaryColor; }
+    public void setPrimaryColor(String primaryColor) { this.primaryColor = primaryColor; }
     public RestaurantStatus getStatus() { return status; }
     public void setStatus(RestaurantStatus status) { this.status = status; }
     public Instant getCreatedAt() { return createdAt; }

@@ -1,3 +1,4 @@
+
 package com.spiceroute.feedback.manager;
 
 import jakarta.validation.constraints.Email;
@@ -12,4 +13,6 @@ public record CreateManagerRequest(
         @NotBlank @Size(max = 150) String name,
         @NotBlank @Email @Size(max = 255) String email,
         @NotBlank @Size(min = 8, max = 72, message = "Password must be 8-72 characters") String password,
-        @NotNull List<UUID> branchIds) {}
+        @NotNull List<UUID> branchIds,
+        UUID restaurantId
+) {}
