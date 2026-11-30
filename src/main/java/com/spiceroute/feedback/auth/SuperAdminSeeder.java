@@ -13,9 +13,6 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
-/**
- * Creates the first platform admin on startup in the local profile only.
- */
 @Component
 @Profile("local")
 public class SuperAdminSeeder implements ApplicationRunner {
@@ -46,14 +43,40 @@ public class SuperAdminSeeder implements ApplicationRunner {
             return;
         }
 
+        if (email.isBlank() || password.isBlank()) {
+            throw new IllegalStateException(
+                    "SUPERADMIN_EMAIL and SUPERADMIN_PASSWORD must be configured for local seeding."
+            );
+        }
+
+        if (password.length() < 12) {
+            throw new IllegalStateException(
+                    "Local superadmin password must contain at least 12 characters."
+            );
+        }
+
+        String normalizedEmail = email.trim().toLowerCase();
+
+        if (!normalizedEmail.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) {
+            throw new IllegalStateException(
+                    "SUPERADMIN_EMAIL must be a valid email address."
+            );
+        }
+
+        if (users.existsByEmail(normalizedEmail)) {
+            throw new IllegalStateException(
+                    "The configured superadmin email already belongs to another account."
+            );
+        }
+
         User admin = new User();
         admin.setName("Platform Admin");
-        admin.setEmail(email.trim().toLowerCase());
+        admin.setEmail(normalizedEmail);
         admin.setPasswordHash(encoder.encode(password));
         admin.setRole(Role.SUPER_ADMIN);
 
         users.save(admin);
 
-        log.info("Created local platform admin '{}'.", email);
+        log.info("Created local platform admin '{}'.", normalizedEmail);
     }
 }

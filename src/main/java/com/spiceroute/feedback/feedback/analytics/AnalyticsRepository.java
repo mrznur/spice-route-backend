@@ -85,7 +85,7 @@ public class AnalyticsRepository {
             }
         }
 
-        String on = feedbackFilters.where().isEmpty()
+        String on = feedbackFilters.where().equals("TRUE")
                 ? ""
                 : " AND " + feedbackFilters.where();
 
@@ -163,7 +163,11 @@ public class AnalyticsRepository {
             p.addValue("to", OffsetDateTime.ofInstant(f.toExclusive(), ZoneOffset.UTC));
         }
 
-        return new Built(String.join(" AND ", parts), p);
+        String where = parts.isEmpty()
+                ? "TRUE"
+                : String.join(" AND ", parts);
+
+        return new Built(where, p);
     }
 
     private static Map<Integer, Long> counts(ResultSet rs) throws SQLException {
