@@ -1,43 +1,161 @@
+
 #!/usr/bin/env bash
-# Day 2 step 2 smoke test: analytics API (summary, trend, branch comparison, filters, scoping).
-# The app must be running on localhost:8080. Run from the project folder:
-#   bash scripts/day2-step2-analytics-test.sh
+# Analytics API smoke test.
+# Requires the backend running with the LOCAL profile on localhost:8080.
+# Creates uniquely named test accounts and data; these remain in the database.
+
+set -u
+
 BASE=${BASE:-http://localhost:8080}
 RUN=$RANDOM
-JSON="Content-Type: application/json"
 TODAY=$(date +%F)
+JSON="Content-Type: application/json"
+
+COOKIE_A=$(mktemp)
+COOKIE_B=$(mktemp)
+COOKIE_M=$(mktemp)
+PUBLIC_COOKIE=$(mktemp)
+
 pass=0
 fail=0
 
+cleanup() {
+  rm -f "$COOKIE_A" "$COOKIE_B" "$COOKIE_M" "$PUBLIC_COOKIE"
+}
+trap cleanup EXIT
+
 check() {
-  if [ "$2" = "$3" ]; then echo "PASS  $1"; pass=$((pass+1))
-  else echo "FAIL  $1 (expected: $2, got: $3)"; fail=$((fail+1)); fi
-}
-has() { case "$2" in *"$3"*) r=yes;; *) r=no;; esac; check "$1" "$4" "$r"; }
-field() { grep -o "\"$1\":\"[^\"]*\"" | head -1 | cut -d'"' -f4; }
-auth() { echo "Authorization: Bearer $1"; }
-get() { curl -s "$BASE$1" -H "$(auth "$2")"; }
-gcode() { curl -s -o /dev/null -w "%{http_code}" "$BASE$1" -H "$(auth "$2")"; }
-sub() { curl -s -o /dev/null -w "%{http_code}" -X POST "$BASE/api/public/feedback" -H "$JSON" -d "$1"; }
-register() {
-  curl -s -X POST "$BASE/api/auth/register-owner" -H "$JSON" \
-    -d "{\"name\":\"Owner $1\",\"email\":\"$1$RUN@test.com\",\"password\":\"Password123\",\"restaurantName\":\"Restaurant $1 $RUN\"}"
+  if [ "$2" = "$3" ]; then
+    echo "PASS  $1"
+    pass=$((pass+1))
+  else
+    echo "FAIL  $1 (expected: $2, got: $3)"
+    fail=$((fail+1))
+  fi
 }
 
-A=$(register a | field accessToken)
-B=$(register b | field accessToken)
-if [ -z "$A" ] || [ -z "$B" ]; then echo "Cannot register owners. Is the app running on $BASE ?"; exit 1; fi
+field() {
+  grep -o "\"$1\":\"[^\"]*\"" | head -1 | cut -d'"' -f4
+}
 
-BR1=$(curl -s -X POST "$BASE/api/branches" -H "$JSON" -H "$(auth $A)" -d '{"name":"Gulshan"}' | field id)
-BR2=$(curl -s -X POST "$BASE/api/branches" -H "$JSON" -H "$(auth $A)" -d '{"name":"Banani"}' | field id)
-curl -s -o /dev/null -X POST "$BASE/api/branches/$BR1/tables/bulk" -H "$JSON" -H "$(auth $A)" -d '{"count":2}'
-curl -s -o /dev/null -X POST "$BASE/api/branches/$BR2/tables/bulk" -H "$JSON" -H "$(auth $A)" -d '{"count":1}'
-TJ1=$(get "/api/branches/$BR1/tables" "$A")
-TJ2=$(get "/api/branches/$BR2/tables" "$A")
-T1=$(echo "$TJ1" | field qrToken); T1ID=$(echo "$TJ1" | field id)
-T2=$(echo "$TJ2" | field qrToken); T2ID=$(echo "$TJ2" | field id)
+get_csrf() {
+  local jar="$1"
+  local response
 
-# data: Gulshan gets 5,4,5 (one comment); Banani gets 2 (comment) and 1  => 5 feedbacks, average 3.4
+  response=$(curl -sS -c "$jar" -b "$jar" "$BASE/api/auth/csrf") || return 1
+  echo "$response" | field token
+}
+
+post() {
+  local jar="$1"
+  local csrf="$2"
+  local path="$3"
+  local body="$4"
+
+  curl -sS -b "$jar" -c "$jar" \
+    -X POST "$BASE$path" \
+    -H "$JSON" \
+    -H "X-XSRF-TOKEN: $csrf" \
+    -d "$body"
+}
+
+get() {
+  curl -sS -b "$1" -c "$1" "$BASE$2"
+}
+
+gcode() {
+  curl -sS -b "$1" -o /dev/null -w "%{http_code}" "$BASE$2"
+}
+
+setup_owner() {
+  local jar="$1"
+  local suffix="$2"
+  local email="owner${suffix}${RUN}@test.com"
+  local csrf response
+
+  csrf=$(get_csrf "$jar")
+  if [ -z "$csrf" ]; then
+    echo "Could not obtain CSRF token."
+    exit 1
+  fi
+
+  response=$(post "$jar" "$csrf" "/api/auth/register-owner" \
+    "{\"name\":\"Owner $suffix\",\"email\":\"$email\",\"password\":\"Password123\",\"restaurantName\":\"Analytics Test $suffix $RUN\"}")
+
+  if [ -z "$(echo "$response" | field id)" ]; then
+    echo "Owner registration failed: $response"
+    exit 1
+  fi
+
+  csrf=$(get_csrf "$jar")
+  response=$(post "$jar" "$csrf" "/api/auth/login" \
+    "{\"email\":\"$email\",\"password\":\"Password123\"}")
+
+  if [ -z "$(echo "$response" | field id)" ]; then
+    echo "Owner login failed: $response"
+    exit 1
+  fi
+}
+
+echo "Checking backend at $BASE"
+
+if ! curl -fsS "$BASE/actuator/health" >/dev/null; then
+  echo "Backend health check failed. Start the backend with the local profile."
+  exit 1
+fi
+
+setup_owner "$COOKIE_A" a
+setup_owner "$COOKIE_B" b
+
+# Create two branches for owner A.
+CSRF_A=$(get_csrf "$COOKIE_A")
+BR1=$(post "$COOKIE_A" "$CSRF_A" "/api/branches" '{"name":"Gulshan"}' | field id)
+
+CSRF_A=$(get_csrf "$COOKIE_A")
+BR2=$(post "$COOKIE_A" "$CSRF_A" "/api/branches" '{"name":"Banani"}' | field id)
+
+if [ -z "$BR1" ] || [ -z "$BR2" ]; then
+  echo "Branch setup failed. Stopping."
+  exit 1
+fi
+
+# Create tables.
+CSRF_A=$(get_csrf "$COOKIE_A")
+post "$COOKIE_A" "$CSRF_A" "/api/branches/$BR1/tables/bulk" '{"count":2}' >/dev/null
+
+CSRF_A=$(get_csrf "$COOKIE_A")
+post "$COOKIE_A" "$CSRF_A" "/api/branches/$BR2/tables/bulk" '{"count":1}' >/dev/null
+
+T1_JSON=$(get "$COOKIE_A" "/api/branches/$BR1/tables")
+T2_JSON=$(get "$COOKIE_A" "/api/branches/$BR2/tables")
+
+T1=$(echo "$T1_JSON" | grep -o '"qrToken":"[^"]*"' | head -1 | cut -d'"' -f4)
+T1ID=$(echo "$T1_JSON" | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
+T2=$(echo "$T2_JSON" | field qrToken)
+T2ID=$(echo "$T2_JSON" | field id)
+
+if [ -z "$T1" ] || [ -z "$T2" ] || [ -z "$T1ID" ] || [ -z "$T2ID" ]; then
+  echo "Could not retrieve test table information."
+  exit 1
+fi
+
+# Separate anonymous cookie jar and CSRF token.
+CSRF_PUBLIC=$(get_csrf "$PUBLIC_COOKIE")
+if [ -z "$CSRF_PUBLIC" ]; then
+  echo "Could not obtain public CSRF token."
+  exit 1
+fi
+
+sub() {
+  curl -sS -b "$PUBLIC_COOKIE" -c "$PUBLIC_COOKIE" \
+    -X POST "$BASE/api/public/feedback" \
+    -H "$JSON" \
+    -H "X-XSRF-TOKEN: $CSRF_PUBLIC" \
+    -d "$1" \
+    -o /dev/null -w "%{http_code}"
+}
+
+# Five known feedback records.
 ok=yes
 for body in \
   '{"qrToken":"'"$T1"'","rating":5,"comment":"Great food"}' \
@@ -47,66 +165,87 @@ for body in \
   '{"qrToken":"'"$T2"'","rating":1}'; do
   [ "$(sub "$body")" = "201" ] || ok=no
 done
-check "five feedbacks submitted for the test data" yes "$ok"
+check "five feedbacks submitted" yes "$ok"
 
 # ---- summary ----
-S=$(get "/api/analytics/summary" "$A")
-has "summary: total is 5" "$S" '"total":5' yes
-has "summary: average is 3.4" "$S" '"averageRating":3.4' yes
-has "summary: two feedbacks have comments" "$S" '"withComments":2' yes
-has "summary: star counts are correct" "$S" '"ratingCounts":{"1":1,"2":1,"3":0,"4":1,"5":2}' yes
+S=$(get "$COOKIE_A" "/api/analytics/summary")
+has() {
+  case "$2" in *"$3"*) result=yes;; *) result=no;; esac
+  check "$1" "$4" "$result"
+}
+
+has "summary total is 5" "$S" '"total":5' yes
+has "summary average is 3.4" "$S" '"averageRating":3.4' yes
+has "two comments" "$S" '"withComments":2' yes
+has "star counts are correct" "$S" '"ratingCounts":{"1":1,"2":1,"3":0,"4":1,"5":2}' yes
 
 # ---- filters ----
-has "filter by branch" "$(get "/api/analytics/summary?branchId=$BR1" "$A")" '"total":3' yes
-has "filter minRating=4" "$(get "/api/analytics/summary?minRating=4" "$A")" '"total":3' yes
-has "filter maxRating=2" "$(get "/api/analytics/summary?maxRating=2" "$A")" '"total":2' yes
-EMPTY=$(get "/api/analytics/summary?branchId=$BR2&minRating=4" "$A")
-has "filters combine (no match gives total 0)" "$EMPTY" '"total":0' yes
-has "empty result has a null average" "$EMPTY" '"averageRating":null' yes
-has "filter by table" "$(get "/api/analytics/summary?tableId=$T1ID" "$A")" '"total":3' yes
-has "date filter from today includes today's data" "$(get "/api/analytics/summary?from=$TODAY" "$A")" '"total":5' yes
-has "date filter today..today" "$(get "/api/analytics/summary?from=$TODAY&to=$TODAY" "$A")" '"total":5' yes
-has "future date range has no data" "$(get "/api/analytics/summary?from=2099-01-01" "$A")" '"total":0' yes
-has "past date range has no data" "$(get "/api/analytics/summary?to=2000-01-01" "$A")" '"total":0' yes
+has "filter by branch" "$(get "$COOKIE_A" "/api/analytics/summary?branchId=$BR1")" '"total":3' yes
+has "minimum rating filter" "$(get "$COOKIE_A" "/api/analytics/summary?minRating=4")" '"total":3' yes
+has "maximum rating filter" "$(get "$COOKIE_A" "/api/analytics/summary?maxRating=2")" '"total":2' yes
 
-# ---- bad input ----
-check "minRating greater than maxRating (400)" 400 "$(gcode "/api/analytics/summary?minRating=5&maxRating=1" "$A")"
-check "rating out of range (400)" 400 "$(gcode "/api/analytics/summary?minRating=9" "$A")"
-check "from after to (400)" 400 "$(gcode "/api/analytics/summary?from=2026-02-01&to=2026-01-01" "$A")"
-check "invalid date (400)" 400 "$(gcode "/api/analytics/summary?from=not-a-date" "$A")"
-check "invalid trend interval (400)" 400 "$(gcode "/api/analytics/trend?interval=year" "$A")"
+EMPTY=$(get "$COOKIE_A" "/api/analytics/summary?branchId=$BR2&minRating=4")
+has "combined filters return zero" "$EMPTY" '"total":0' yes
+has "empty average is null" "$EMPTY" '"averageRating":null' yes
+
+has "filter by table" "$(get "$COOKIE_A" "/api/analytics/summary?tableId=$T1ID")" '"total":3' yes
+has "date from today" "$(get "$COOKIE_A" "/api/analytics/summary?from=$TODAY")" '"total":5' yes
+has "today-only date range" "$(get "$COOKIE_A" "/api/analytics/summary?from=$TODAY&to=$TODAY")" '"total":5' yes
+has "future date range is empty" "$(get "$COOKIE_A" "/api/analytics/summary?from=2099-01-01")" '"total":0' yes
+has "past date range is empty" "$(get "$COOKIE_A" "/api/analytics/summary?to=2000-01-01")" '"total":0' yes
+
+# ---- invalid input ----
+check "min rating greater than max (400)" 400 "$(gcode "$COOKIE_A" "/api/analytics/summary?minRating=5&maxRating=1")"
+check "rating outside range (400)" 400 "$(gcode "$COOKIE_A" "/api/analytics/summary?minRating=9")"
+check "from after to (400)" 400 "$(gcode "$COOKIE_A" "/api/analytics/summary?from=2026-02-01&to=2026-01-01")"
+check "invalid date (400)" 400 "$(gcode "$COOKIE_A" "/api/analytics/summary?from=not-a-date")"
+check "invalid trend interval (400)" 400 "$(gcode "$COOKIE_A" "/api/analytics/trend?interval=year")"
 
 # ---- trend ----
-TR=$(get "/api/analytics/trend" "$A")
-check "trend defaults to 30 daily points" 30 "$(echo "$TR" | grep -o '"period"' | wc -l | tr -d ' ')"
-has "trend: today's volume is 5" "$TR" '"count":5' yes
-has "trend can be filtered by branch" "$(get "/api/analytics/trend?branchId=$BR2" "$A")" '"count":2' yes
-has "weekly trend works" "$(get "/api/analytics/trend?interval=week" "$A")" '"count":5' yes
-has "monthly trend works" "$(get "/api/analytics/trend?interval=month" "$A")" '"count":5' yes
+TR=$(get "$COOKIE_A" "/api/analytics/trend")
+check "trend has 30 daily points" 30 "$(echo "$TR" | grep -o '"period"' | wc -l | tr -d ' ')"
+has "trend includes today's five feedbacks" "$TR" '"count":5' yes
+has "branch-filtered trend" "$(get "$COOKIE_A" "/api/analytics/trend?branchId=$BR2")" '"count":2' yes
+has "weekly trend" "$(get "$COOKIE_A" "/api/analytics/trend?interval=week")" '"count":5' yes
+has "monthly trend" "$(get "$COOKIE_A" "/api/analytics/trend?interval=month")" '"count":5' yes
 
 # ---- branch comparison ----
-BRN=$(get "/api/analytics/branches" "$A")
-has "comparison: Gulshan has 3 feedbacks" "$BRN" '"branchName":"Gulshan","count":3' yes
-has "comparison: Banani has 2 feedbacks" "$BRN" '"branchName":"Banani","count":2' yes
+BRN=$(get "$COOKIE_A" "/api/analytics/branches")
+has "Gulshan has three feedbacks" "$BRN" '"branchName":"Gulshan","count":3' yes
+has "Banani has two feedbacks" "$BRN" '"branchName":"Banani","count":2' yes
 
-# ---- manager scoping ----
-curl -s -o /dev/null -X POST "$BASE/api/managers" -H "$JSON" -H "$(auth $A)" \
-  -d "{\"name\":\"Manager\",\"email\":\"m$RUN@test.com\",\"password\":\"Password123\",\"branchIds\":[\"$BR1\"]}"
-M=$(curl -s -X POST "$BASE/api/auth/login" -H "$JSON" -d "{\"email\":\"m$RUN@test.com\",\"password\":\"Password123\"}" | field accessToken)
-has "manager summary covers only the assigned branch" "$(get "/api/analytics/summary" "$M")" '"total":3' yes
-MB=$(get "/api/analytics/branches" "$M")
-has "manager comparison shows the assigned branch" "$MB" Gulshan yes
-has "manager comparison hides other branches" "$MB" Banani no
-check "manager asking for an unassigned branch (404)" 404 "$(gcode "/api/analytics/summary?branchId=$BR2" "$M")"
-check "manager asking for an unassigned table (404)" 404 "$(gcode "/api/analytics/summary?tableId=$T2ID" "$M")"
-has "manager trend counts only the assigned branch" "$(get "/api/analytics/trend" "$M")" '"count":3' yes
+# ---- manager scope ----
+CSRF_A=$(get_csrf "$COOKIE_A")
+post "$COOKIE_A" "$CSRF_A" "/api/managers" \
+  "{\"name\":\"Analytics Manager\",\"email\":\"manager${RUN}@test.com\",\"password\":\"Password123\",\"branchIds\":[\"$BR1\"]}" >/dev/null
 
-# ---- isolation between restaurants ----
-has "owner B sees none of A's feedback" "$(get "/api/analytics/summary" "$B")" '"total":0' yes
-check "owner B comparison is empty" "[]" "$(get "/api/analytics/branches" "$B")"
-check "owner B cannot filter by A's branch (404)" 404 "$(gcode "/api/analytics/summary?branchId=$BR1" "$B")"
-check "owner B cannot filter by A's table (404)" 404 "$(gcode "/api/analytics/summary?tableId=$T1ID" "$B")"
-check "analytics without login (401)" 401 "$(curl -s -o /dev/null -w "%{http_code}" "$BASE/api/analytics/summary")"
+CSRF_M=$(get_csrf "$COOKIE_M")
+MANAGER_EMAIL="manager${RUN}@test.com"
+LOGIN_M=$(post "$COOKIE_M" "$CSRF_M" "/api/auth/login" \
+  "{\"email\":\"$MANAGER_EMAIL\",\"password\":\"Password123\"}")
+
+if [ -z "$(echo "$LOGIN_M" | field id)" ]; then
+  echo "Manager login failed: $LOGIN_M"
+  exit 1
+fi
+
+has "manager sees only assigned branch feedback" "$(get "$COOKIE_M" "/api/analytics/summary")" '"total":3' yes
+
+MB=$(get "$COOKIE_M" "/api/analytics/branches")
+has "manager sees Gulshan" "$MB" Gulshan yes
+has "manager cannot see Banani" "$MB" Banani no
+
+check "manager cannot filter unassigned branch (404)" 404 "$(gcode "$COOKIE_M" "/api/analytics/summary?branchId=$BR2")"
+check "manager cannot filter unassigned table (404)" 404 "$(gcode "$COOKIE_M" "/api/analytics/summary?tableId=$T2ID")"
+has "manager trend is branch-scoped" "$(get "$COOKIE_M" "/api/analytics/trend")" '"count":3' yes
+
+# ---- tenant isolation ----
+has "owner B sees no owner A feedback" "$(get "$COOKIE_B" "/api/analytics/summary")" '"total":0' yes
+check "owner B branch comparison is empty" "[]" "$(get "$COOKIE_B" "/api/analytics/branches")"
+check "owner B cannot filter owner A branch (404)" 404 "$(gcode "$COOKIE_B" "/api/analytics/summary?branchId=$BR1")"
+check "owner B cannot filter owner A table (404)" 404 "$(gcode "$COOKIE_B" "/api/analytics/summary?tableId=$T1ID")"
+
+check "analytics without login (401)" 401 "$(curl -sS -o /dev/null -w "%{http_code}" "$BASE/api/analytics/summary")"
 
 echo
 echo "Passed: $pass   Failed: $fail"
