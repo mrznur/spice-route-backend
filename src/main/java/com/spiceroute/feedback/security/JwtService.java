@@ -1,3 +1,4 @@
+
 package com.spiceroute.feedback.security;
 
 import com.spiceroute.feedback.domain.User;
@@ -13,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Date;
+import java.util.UUID;
 
 @Service
 public class JwtService {
@@ -39,15 +41,18 @@ public class JwtService {
 
     private String build(User user, String type, Instant expiry) {
         JwtBuilder builder = Jwts.builder()
+                .id(UUID.randomUUID().toString())
                 .subject(user.getId().toString())
                 .claim("email", user.getEmail())
                 .claim("role", user.getRole().name())
                 .claim("typ", type)
                 .issuedAt(new Date())
                 .expiration(Date.from(expiry));
+
         if (user.getRestaurantId() != null) {
             builder.claim("rid", user.getRestaurantId().toString());
         }
+
         return builder.signWith(key).compact();
     }
 

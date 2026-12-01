@@ -2,6 +2,8 @@
 package com.spiceroute.feedback.manager;
 
 import com.spiceroute.feedback.common.ApiException;
+import com.spiceroute.feedback.domain.Branch;
+import com.spiceroute.feedback.domain.ManagerBranch;
 import com.spiceroute.feedback.domain.Restaurant;
 import com.spiceroute.feedback.domain.RestaurantStatus;
 import com.spiceroute.feedback.domain.Role;
@@ -20,12 +22,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -109,6 +113,26 @@ class ManagerServiceTest {
         return restaurant;
     }
 
+    private Branch branch(UUID id, UUID restaurantId, String name) {
+        Branch branch = new Branch();
+        ReflectionTestUtils.setField(branch, "id", id);
+        branch.setRestaurantId(restaurantId);
+        branch.setName(name);
+        branch.setActive(true);
+        return branch;
+    }
+    private boolean allAssignmentsBelongTo(
+            Iterable<ManagerBranch> assignments,
+            UUID userId) {
+
+        for (ManagerBranch assignment : assignments) {
+            if (!userId.equals(assignment.getUserId())) {
+              return false;
+         }
+     }
+
+      return true;
+    }
     @Test
     void superAdminCanListManagersAcrossRestaurants() {
         authenticate(Role.SUPER_ADMIN, null);
@@ -128,8 +152,7 @@ class ManagerServiceTest {
 
         verify(users).findAllByRoleOrderByNameAsc(Role.MANAGER);
         verify(users, never())
-                .findByRestaurantIdAndRoleOrderByNameAsc(
-                        any(), any());
+                .findByRestaurantIdAndRoleOrderByNameAsc(any(), any());
     }
 
     @Test
@@ -152,8 +175,7 @@ class ManagerServiceTest {
         verify(users).findByRestaurantIdAndRoleOrderByNameAsc(
                 ownerRestaurantId, Role.MANAGER);
 
-        verify(users, never())
-                .findAllByRoleOrderByNameAsc(any());
+        verify(users, never()).findAllByRoleOrderByNameAsc(any());
     }
 
     @Test
@@ -193,6 +215,86 @@ class ManagerServiceTest {
                         && "encoded-password".equals(user.getPasswordHash())
         ));
     }
+
+    @Test
+    void creatingManagerSavesAndReturnsSelectedBranches() {
+        authenticate(Role.SUPER_ADMIN, null);
+
+        UUID firstBranchId = UUID.randomUUID();
+        UUID secondBranchId = UUID.randomUUID();
+
+        Branch firstBranch = branch(
+                firstBranchId, otherRestaurantId, "Gulshan");
+
+        Branch secondBranch = branch(
+                secondBranchId, otherRestaurantId, "Banani");
+
+        Restaurant restaurant = restaurant(
+                otherRestaurantId, RestaurantStatus.ACTIVE);
+
+        when(restaurants.findById(otherRestaurantId))
+                .thenReturn(Optional.of(restaurant));
+
+        when(users.existsByEmail("manager@example.com"))
+                .thenReturn(false);
+
+        when(encoder.encode("password123"))
+                .thenReturn("encoded-password");
+
+        when(branches.countByRestaurantIdAndIdInAndActiveTrue(
+                eq(otherRestaurantId),
+                anySet()))
+                .thenReturn(2L);
+
+        when(users.save(any(User.class)))
+                .thenAnswer(invocation -> {
+                    User user = invocation.getArgument(0);
+                    ReflectionTestUtils.setField(user, "id", managerId);
+                    return user;
+                });
+
+        when(branches.findByRestaurantIdAndIdInOrderByNameAsc(
+                eq(otherRestaurantId),
+                anySet()))
+                .thenReturn(List.of(secondBranch, firstBranch));
+
+        CreateManagerRequest request = new CreateManagerRequest(
+                "Test Manager",
+                "manager@example.com",
+                "password123",
+                List.of(firstBranchId, secondBranchId),
+                otherRestaurantId
+        );
+
+        ManagerResponse response = service.create(request);
+
+        assertEquals(managerId, response.id());
+        assertEquals(2, response.branches().size());
+
+        assertEquals(
+                Set.of(firstBranchId, secondBranchId),
+                response.branches().stream()
+                        .map(ManagerResponse.BranchInfo::id)
+                        .collect(java.util.stream.Collectors.toSet())
+        );
+
+        assertEquals(
+                List.of("Banani", "Gulshan"),
+                response.branches().stream()
+                        .map(ManagerResponse.BranchInfo::name)
+                        .toList()
+        );
+
+        verify(managerBranches).saveAll(argThat(assignments -> {
+    Set<UUID> assignedIds = new HashSet<>();
+
+    assignments.forEach(assignment ->
+            assignedIds.add(assignment.getBranchId()));
+
+    return assignedIds.equals(Set.of(firstBranchId, secondBranchId))
+        && allAssignmentsBelongTo(assignments, managerId);
+    }));
+}
 
     @Test
     void superAdminCannotCreateManagerForSuspendedRestaurant() {
@@ -262,7 +364,7 @@ class ManagerServiceTest {
                 .thenReturn(false);
 
         when(branches.countByRestaurantIdAndIdInAndActiveTrue(
-                otherRestaurantId, java.util.Set.of(branchId)))
+                otherRestaurantId, Set.of(branchId)))
                 .thenReturn(0L);
 
         CreateManagerRequest request = new CreateManagerRequest(
@@ -281,33 +383,33 @@ class ManagerServiceTest {
 
     @Test
     void superAdminCannotAssignInactiveBranchToManager() {
-    authenticate(Role.SUPER_ADMIN, null);
+        authenticate(Role.SUPER_ADMIN, null);
 
-    Restaurant restaurant = restaurant(
-            otherRestaurantId, RestaurantStatus.ACTIVE);
+        Restaurant restaurant = restaurant(
+                otherRestaurantId, RestaurantStatus.ACTIVE);
 
-    when(restaurants.findById(otherRestaurantId))
-            .thenReturn(Optional.of(restaurant));
+        when(restaurants.findById(otherRestaurantId))
+                .thenReturn(Optional.of(restaurant));
 
-    when(users.existsByEmail("manager@example.com"))
-            .thenReturn(false);
+        when(users.existsByEmail("manager@example.com"))
+                .thenReturn(false);
 
-    when(branches.countByRestaurantIdAndIdInAndActiveTrue(
-            otherRestaurantId, java.util.Set.of(branchId)))
-            .thenReturn(0L);
+        when(branches.countByRestaurantIdAndIdInAndActiveTrue(
+                otherRestaurantId, Set.of(branchId)))
+                .thenReturn(0L);
 
-    CreateManagerRequest request = new CreateManagerRequest(
-            "Test Manager",
-            "manager@example.com",
-            "password123",
-            List.of(branchId),
-            otherRestaurantId
-    );
+        CreateManagerRequest request = new CreateManagerRequest(
+                "Test Manager",
+                "manager@example.com",
+                "password123",
+                List.of(branchId),
+                otherRestaurantId
+        );
 
-    assertThrows(ApiException.class,
-            () -> service.create(request));
+        assertThrows(ApiException.class,
+                () -> service.create(request));
 
-    verify(users, never()).save(any(User.class));
+        verify(users, never()).save(any(User.class));
     }
 
     @Test
@@ -350,6 +452,57 @@ class ManagerServiceTest {
         assertEquals(otherRestaurantId, manager.getRestaurantId());
 
         verify(managerBranches).deleteAllForUser(managerId);
+    }
+
+    @Test
+    void updatingManagerReplacesOldBranchAssignments() {
+        authenticate(Role.SUPER_ADMIN, null);
+
+        UUID oldBranchId = UUID.randomUUID();
+        UUID newBranchId = UUID.randomUUID();
+
+        User manager = manager(otherRestaurantId);
+
+        Branch newBranch = branch(
+                newBranchId, otherRestaurantId, "Gulshan");
+
+        when(users.findByIdAndRole(managerId, Role.MANAGER))
+                .thenReturn(Optional.of(manager));
+
+        when(branches.countByRestaurantIdAndIdInAndActiveTrue(
+                eq(otherRestaurantId),
+                anySet()))
+                .thenReturn(1L);
+
+        when(branches.findByRestaurantIdAndIdInOrderByNameAsc(
+                eq(otherRestaurantId),
+                anySet()))
+                .thenReturn(List.of(newBranch));
+
+        UpdateManagerRequest request = new UpdateManagerRequest(
+                "Updated Manager",
+                true,
+                List.of(newBranchId)
+        );
+
+        ManagerResponse response = service.update(managerId, request);
+
+        assertEquals(1, response.branches().size());
+        assertEquals(newBranchId, response.branches().get(0).id());
+        assertEquals("Gulshan", response.branches().get(0).name());
+
+        verify(managerBranches).deleteAllForUser(managerId);
+
+        verify(managerBranches).saveAll(argThat(assignments -> {
+           Set<UUID> assignedIds = new HashSet<>();
+
+           assignments.forEach(assignment ->
+                assignedIds.add(assignment.getBranchId()));
+
+        return assignedIds.equals(Set.of(newBranchId))
+            && allAssignmentsBelongTo(assignments, managerId);
+           }
+        ));
     }
 
     @Test

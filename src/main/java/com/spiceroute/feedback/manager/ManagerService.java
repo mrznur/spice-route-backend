@@ -54,39 +54,24 @@ public class ManagerService {
         this.encoder = encoder;
     }
 
-    // List managers
     @Transactional(readOnly = true)
     public List<ManagerResponse> list() {
-
         AuthPrincipal principal = CurrentUser.get();
-
         List<User> managers;
 
         if (principal.role() == Role.SUPER_ADMIN) {
-
             managers = users.findAllByRoleOrderByNameAsc(Role.MANAGER);
-
         } else if (principal.role() == Role.OWNER) {
-
             managers = users.findByRestaurantIdAndRoleOrderByNameAsc(
-                    CurrentUser.restaurantId(),
-                    Role.MANAGER
-            );
-
+                    CurrentUser.restaurantId(), Role.MANAGER);
         } else {
             throw forbidden();
         }
 
-        if (managers.isEmpty()) {
-            return List.of();
-        }
+        if (managers.isEmpty()) return List.of();
 
         Map<UUID, List<UUID>> assignmentsByUser = managerBranches
-                .findByUserIdIn(
-                        managers.stream()
-                                .map(User::getId)
-                                .toList()
-                )
+                .findByUserIdIn(managers.stream().map(User::getId).toList())
                 .stream()
                 .collect(Collectors.groupingBy(
                         ManagerBranch::getUserId,
@@ -96,62 +81,36 @@ public class ManagerService {
                         )
                 ));
 
-        Set<UUID> allBranchIds = assignmentsByUser.values()
-                .stream()
+        Set<UUID> allBranchIds = assignmentsByUser.values().stream()
                 .flatMap(List::stream)
                 .collect(Collectors.toSet());
 
         Map<UUID, Branch> branchById = allBranchIds.isEmpty()
                 ? Map.of()
-                : branches.findAllById(allBranchIds)
-                        .stream()
-                        .collect(Collectors.toMap(
-                                Branch::getId,
-                                branch -> branch
-                        ));
+                : branches.findAllById(allBranchIds).stream()
+                    .collect(Collectors.toMap(Branch::getId, branch -> branch));
 
-        return managers.stream()
-                .map(manager -> {
+        return managers.stream().map(manager -> {
+            List<ManagerResponse.BranchInfo> branchInfos =
+                    assignmentsByUser.getOrDefault(manager.getId(), List.of())
+                            .stream()
+                            .map(branchById::get)
+                            .filter(branch -> branch != null
+                                    && manager.getRestaurantId() != null
+                                    && manager.getRestaurantId().equals(
+                                            branch.getRestaurantId()))
+                            .map(ManagerResponse.BranchInfo::from)
+                            .toList();
 
-                    List<ManagerResponse.BranchInfo> branchInfos =
-                            assignmentsByUser.getOrDefault(
-                                            manager.getId(),
-                                            List.of()
-                                    )
-                                    .stream()
-                                    .map(branchById::get)
-                                    .filter(branch ->
-                                            branch != null
-                                            && manager.getRestaurantId() != null
-                                            && manager.getRestaurantId().equals(
-                                                    branch.getRestaurantId()
-                                            )
-                                    )
-                                    .map(ManagerResponse.BranchInfo::from)
-                                    .toList();
-
-                    return ManagerResponse.from(
-                            manager,
-                            branchInfos
-                    );
-                })
-                .toList();
+            return ManagerResponse.from(manager, branchInfos);
+        }).toList();
     }
 
-    // Create manager
     @Transactional
     public ManagerResponse create(CreateManagerRequest req) {
-
         AuthPrincipal principal = CurrentUser.get();
-
-        UUID restaurantId = restaurantIdForCreate(
-                principal,
-                req
-        );
-
-        String email = req.email()
-                .trim()
-                .toLowerCase(Locale.ROOT);
+        UUID restaurantId = restaurantIdForCreate(principal, req);
+        String email = req.email().trim().toLowerCase(Locale.ROOT);
 
         if (users.existsByEmail(email)) {
             throw new ApiException(
@@ -160,51 +119,29 @@ public class ManagerService {
             );
         }
 
-        Set<UUID> branchIds = validBranchIds(
-                restaurantId,
-                req.branchIds()
-        );
+        Set<UUID> branchIds = validBranchIds(restaurantId, req.branchIds());
 
         User manager = new User();
-
         manager.setName(req.name().trim());
         manager.setEmail(email);
-        manager.setPasswordHash(
-                encoder.encode(req.password())
-        );
+        manager.setPasswordHash(encoder.encode(req.password()));
         manager.setRole(Role.MANAGER);
         manager.setRestaurantId(restaurantId);
-
         manager = users.save(manager);
 
         assign(manager.getId(), branchIds);
 
         List<ManagerResponse.BranchInfo> branchInfos =
-                getBranchInfos(
-                        restaurantId,
-                        branchIds
-                );
+                getBranchInfos(restaurantId, branchIds);
 
-        return ManagerResponse.from(
-                manager,
-                branchInfos
-        );
+        return ManagerResponse.from(manager, branchInfos);
     }
 
-    // Update manager
     @Transactional
-    public ManagerResponse update(
-            UUID id,
-            UpdateManagerRequest req) {
-
+    public ManagerResponse update(UUID id, UpdateManagerRequest req) {
         User manager = findManagerForCurrentUser(id);
-
         UUID restaurantId = manager.getRestaurantId();
-
-        Set<UUID> branchIds = validBranchIds(
-                restaurantId,
-                req.branchIds()
-        );
+        Set<UUID> branchIds = validBranchIds(restaurantId, req.branchIds());
 
         manager.setName(req.name().trim());
 
@@ -213,70 +150,37 @@ public class ManagerService {
         }
 
         managerBranches.deleteAllForUser(manager.getId());
-
-        assign(
-                manager.getId(),
-                branchIds
-        );
+        assign(manager.getId(), branchIds);
 
         List<ManagerResponse.BranchInfo> branchInfos =
-                getBranchInfos(
-                        restaurantId,
-                        branchIds
-                );
+                getBranchInfos(restaurantId, branchIds);
 
-        return ManagerResponse.from(
-                manager,
-                branchInfos
-        );
+        return ManagerResponse.from(manager, branchInfos);
     }
 
-    // Reset manager password
     @Transactional
-    public void resetPassword(
-            UUID id,
-            ResetPasswordRequest req) {
-
+    public void resetPassword(UUID id, ResetPasswordRequest req) {
         User manager = findManagerForCurrentUser(id);
-
-        manager.setPasswordHash(
-                encoder.encode(req.newPassword())
-        );
-
-        // Revoke all existing refresh tokens after password reset.
-        refreshTokenRepo.revokeAllForUser(
-                manager.getId()
-        );
+        manager.setPasswordHash(encoder.encode(req.newPassword()));
+        refreshTokenRepo.revokeAllForUser(manager.getId());
     }
 
-    // Soft-delete manager
     @Transactional
     public void delete(UUID id) {
-
         User manager = findManagerForCurrentUser(id);
-
-        // Deactivate instead of permanently deleting.
         manager.setActive(false);
-
-        // Remove all branch assignments.
-        managerBranches.deleteAllForUser(
-                manager.getId()
-        );
+        managerBranches.deleteAllForUser(manager.getId());
     }
 
-    // Determine restaurant ID during manager creation
     private UUID restaurantIdForCreate(
             AuthPrincipal principal,
             CreateManagerRequest req) {
 
         if (principal.role() == Role.OWNER) {
-
-            // Never trust a restaurant ID supplied by an OWNER.
             return CurrentUser.restaurantId();
         }
 
         if (principal.role() == Role.SUPER_ADMIN) {
-
             if (req.restaurantId() == null) {
                 throw new ApiException(
                         HttpStatus.BAD_REQUEST,
@@ -284,12 +188,11 @@ public class ManagerService {
                 );
             }
 
-            Restaurant restaurant = restaurants.findById(
-                    req.restaurantId()
-            ).orElseThrow(() -> new ApiException(
-                    HttpStatus.NOT_FOUND,
-                    "Restaurant not found"
-            ));
+            Restaurant restaurant = restaurants.findById(req.restaurantId())
+                    .orElseThrow(() -> new ApiException(
+                            HttpStatus.NOT_FOUND,
+                            "Restaurant not found"
+                    ));
 
             if (restaurant.getStatus() != RestaurantStatus.ACTIVE) {
                 throw new ApiException(
@@ -304,24 +207,18 @@ public class ManagerService {
         throw forbidden();
     }
 
-    // Find manager accessible by the current user
     private User findManagerForCurrentUser(UUID id) {
-
         AuthPrincipal principal = CurrentUser.get();
 
         if (principal.role() == Role.SUPER_ADMIN) {
-
-            return users.findByIdAndRole(
-                    id,
-                    Role.MANAGER
-            ).orElseThrow(() -> new ApiException(
-                    HttpStatus.NOT_FOUND,
-                    "Manager not found"
-            ));
+            return users.findByIdAndRole(id, Role.MANAGER)
+                    .orElseThrow(() -> new ApiException(
+                            HttpStatus.NOT_FOUND,
+                            "Manager not found"
+                    ));
         }
 
         if (principal.role() == Role.OWNER) {
-
             return users.findByIdAndRestaurantIdAndRole(
                     id,
                     CurrentUser.restaurantId(),
@@ -335,21 +232,14 @@ public class ManagerService {
         throw forbidden();
     }
 
-    // Validate branch IDs against the manager's restaurant
-    private Set<UUID> validBranchIds(
-            UUID restaurantId,
-            List<UUID> ids) {
-
+    private Set<UUID> validBranchIds(UUID restaurantId, List<UUID> ids) {
         Set<UUID> set = new LinkedHashSet<>(
                 ids == null ? List.of() : ids
         );
 
         if (!set.isEmpty()
                 && branches.countByRestaurantIdAndIdInAndActiveTrue(
-                        restaurantId,
-                        set
-                ) != set.size()) {
-
+                        restaurantId, set) != set.size()) {
             throw new ApiException(
                     HttpStatus.BAD_REQUEST,
                     "One or more branches are inactive or do not belong to the manager's restaurant"
@@ -359,20 +249,35 @@ public class ManagerService {
         return set;
     }
 
-    // Assign branches to manager
     private void assign(UUID userId, Set<UUID> branchIds) {
-        // Implement using your ManagerBranchRepository methods.
+        if (branchIds == null || branchIds.isEmpty()) {
+            return;
+        }
+
+        List<ManagerBranch> assignments = branchIds.stream()
+                .map(branchId -> new ManagerBranch(userId, branchId))
+                .toList();
+
+        managerBranches.saveAll(assignments);
     }
 
-    // Retrieve branch information for response
     private List<ManagerResponse.BranchInfo> getBranchInfos(
             UUID restaurantId,
             Set<UUID> branchIds) {
-        // Implement using your BranchRepository methods.
-        return List.of();
+
+        if (branchIds == null || branchIds.isEmpty()) {
+            return List.of();
+        }
+
+        return branches.findByRestaurantIdAndIdInOrderByNameAsc(
+                        restaurantId,
+                        branchIds
+                )
+                .stream()
+                .map(ManagerResponse.BranchInfo::from)
+                .toList();
     }
 
-    // Forbidden exception
     private ApiException forbidden() {
         return new ApiException(
                 HttpStatus.FORBIDDEN,

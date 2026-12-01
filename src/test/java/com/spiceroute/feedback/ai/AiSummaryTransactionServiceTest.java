@@ -5,10 +5,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.domain.AiSummary;
@@ -156,8 +162,110 @@ class AiSummaryTransactionServiceTest {
                 HttpStatus.TOO_MANY_REQUESTS,
                 exception.getStatus()
         );
+    }
 
-        assertTrue(true);
+    @Test
+    void concurrentReservationsCannotExceedDailyLimit() throws Exception {
+        createRestaurantAndBranch();
+
+        int requestCount = 6;
+        LocalDate today = LocalDate.now();
+
+        ExecutorService executor =
+                Executors.newFixedThreadPool(requestCount);
+
+        CountDownLatch ready = new CountDownLatch(requestCount);
+        CountDownLatch start = new CountDownLatch(1);
+
+        try {
+            List<Future<Boolean>> results = new ArrayList<>();
+
+            for (int i = 0; i < requestCount; i++) {
+                String inputHash = String.format("%064x", i + 1);
+
+                results.add(executor.submit(() -> {
+                    ready.countDown();
+
+                    if (!start.await(10, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException(
+                                "Timed out waiting for concurrent test start"
+                        );
+                    }
+
+                    try {
+                        transactionService.reserveQuota(
+                                restaurantId,
+                                branchId,
+                                today,
+                                today,
+                                inputHash
+                        );
+
+                        return true;
+
+                    } catch (ApiException exception) {
+                        if (exception.getStatus()
+                                == HttpStatus.TOO_MANY_REQUESTS) {
+                            return false;
+                        }
+
+                        throw exception;
+                    }
+                }));
+            }
+
+            assertEquals(
+                    true,
+                    ready.await(10, TimeUnit.SECONDS),
+                    "All requests should be ready before starting."
+            );
+
+            // Release all requests at approximately the same time.
+            start.countDown();
+
+            int successfulReservations = 0;
+            int rejectedReservations = 0;
+
+            for (Future<Boolean> result : results) {
+                if (result.get(30, TimeUnit.SECONDS)) {
+                    successfulReservations++;
+                } else {
+                    rejectedReservations++;
+                }
+            }
+
+            assertEquals(
+                    2,
+                    successfulReservations,
+                    "Only two reservations should be accepted."
+            );
+
+            assertEquals(
+                    4,
+                    rejectedReservations,
+                    "The remaining four reservations should be rejected."
+            );
+
+            Integer storedReservations = jdbc.queryForObject(
+                    """
+                    SELECT COUNT(*)
+                    FROM ai_usage_logs
+                    WHERE restaurant_id = ?
+                    """,
+                    Integer.class,
+                    restaurantId
+            );
+
+            assertEquals(
+                    2,
+                    storedReservations,
+                    "The database should contain exactly two reservations."
+            );
+
+        } finally {
+            start.countDown();
+            executor.shutdownNow();
+        }
     }
 
     private void createRestaurantAndBranch() {

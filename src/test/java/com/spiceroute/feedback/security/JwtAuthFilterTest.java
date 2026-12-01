@@ -135,6 +135,25 @@ class JwtAuthFilterTest {
                 SecurityContextHolder.getContext().getAuthentication()
         );
     }
+    @Test
+void consecutiveRefreshTokensForSameUserAreUnique() {
+    UUID userId = UUID.randomUUID();
+    UUID restaurantId = UUID.randomUUID();
+
+    User user = createUser(userId, Role.OWNER, restaurantId);
+
+    String first = jwtService.createRefreshToken(user);
+    String second = jwtService.createRefreshToken(user);
+
+    assertNotEquals(first, second);
+
+    String firstId = jwtService.parse(first).getId();
+    String secondId = jwtService.parse(second).getId();
+
+    assertNotNull(firstId);
+    assertNotNull(secondId);
+    assertNotEquals(firstId, secondId);
+}
 
     private User createUser(
             UUID userId,
