@@ -25,6 +25,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.data.domain.Sort;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -189,7 +190,14 @@ public class FeedbackService {
         int safePage = Math.max(page, 0);
         int safeSize = Math.max(1, Math.min(size, 100));
 
-        PageRequest pageRequest = PageRequest.of(safePage, safeSize);
+        PageRequest pageRequest = PageRequest.of(
+        safePage,
+        safeSize,
+        Sort.by(
+                Sort.Order.desc("createdAt"),
+                Sort.Order.desc("id")
+                )
+        );
 
         var spec = role == Role.SUPER_ADMIN
                 ? FeedbackSpecs.searchPlatformWide(
