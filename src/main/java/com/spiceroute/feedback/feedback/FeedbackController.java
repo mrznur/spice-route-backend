@@ -2,6 +2,7 @@ package com.spiceroute.feedback.feedback;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -9,7 +10,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.util.UUID;
 
 @Tag(name = "Feedback", description = "Customer feedback submission and dashboard listing")
@@ -18,9 +19,14 @@ import java.util.UUID;
 public class FeedbackController {
 
     private final FeedbackService service;
+    private final ZoneId zone;
 
-    public FeedbackController(FeedbackService service) {
+    public FeedbackController(
+            FeedbackService service,
+            @Value("${app.timezone:Asia/Dhaka}") String timezone
+    ) {
         this.service = service;
+        this.zone = ZoneId.of(timezone);
     }
 
     /** Public — called by the customer QR page. No authentication required. */
@@ -42,9 +48,18 @@ public class FeedbackController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
-        Instant fromInstant = from == null ? null : from.atStartOfDay(ZoneOffset.UTC).toInstant();
-        Instant toInstant = to == null ? null : to.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
-        return service.list(branchId, minRating, maxRating, fromInstant, toInstant, page, size);
+        Instant fromInstant = from == null
+                ? null
+                : from.atStartOfDay(zone).toInstant();
+
+        Instant toInstant = to == null
+                ? null
+                : to.plusDays(1).atStartOfDay(zone).toInstant();
+
+        return service.list(
+                branchId, minRating, maxRating,
+                fromInstant, toInstant, page, size
+        );
     }
 
     /** Authenticated — summary stats for performance/dashboard pages. */
