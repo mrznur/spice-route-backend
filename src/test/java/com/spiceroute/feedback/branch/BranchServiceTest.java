@@ -28,6 +28,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -265,22 +266,24 @@ class BranchServiceTest {
     }
 
     @Test
-    void managerCannotAccessUnassignedBranch() {
-        authenticate(Role.MANAGER, restaurantA);
+void managerCannotAccessBranchOutsideOwnRestaurantEvenIfAssigned() {
+    authenticate(Role.MANAGER, restaurantA);
 
-        Branch targetBranch = branch("Another Branch");
+    Branch foreignBranch = new Branch();
+    foreignBranch.setRestaurantId(restaurantB);
+    foreignBranch.setName("Foreign Branch");
 
-        when(branches.findByIdAndRestaurantId(branchId, restaurantA))
-                .thenReturn(Optional.of(targetBranch));
+    when(branches.findByIdAndRestaurantId(branchId, restaurantA))
+            .thenReturn(Optional.empty());
 
-        when(managerBranches.existsByUserIdAndBranchId(userId, branchId))
-                .thenReturn(false);
+    assertThrows(
+            ApiException.class,
+            () -> service.requireAccessible(branchId)
+    );
 
-        assertThrows(
-                ApiException.class,
-                () -> service.requireAccessible(branchId)
-        );
-    }
+    verify(managerBranches, never())
+            .existsByUserIdAndBranchId(userId, branchId);
+}
 
     @Test
 void superAdminCanDeactivateBranchWithoutActiveTables() {

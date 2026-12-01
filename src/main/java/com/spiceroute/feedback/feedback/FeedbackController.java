@@ -39,17 +39,17 @@ public class FeedbackController {
             @RequestParam(required = false) Short maxRating,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-            @RequestParam(defaultValue = "0")  int page,
+            @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
         Instant fromInstant = from == null ? null : from.atStartOfDay(ZoneOffset.UTC).toInstant();
-        Instant toInstant   = to   == null ? null : to.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
+        Instant toInstant = to == null ? null : to.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
         return service.list(branchId, minRating, maxRating, fromInstant, toInstant, page, size);
     }
 
     /** Authenticated — summary stats for performance/dashboard pages. */
     @GetMapping("/feedback/stats")
-    @PreAuthorize("hasAnyRole('OWNER','MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','OWNER','MANAGER')")
     public FeedbackStatsResponse stats(@RequestParam(required = false) UUID branchId) {
         return service.stats(branchId);
     }

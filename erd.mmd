@@ -1,0 +1,111 @@
+
+erDiagram
+    RESTAURANTS {
+        UUID id PK
+        VARCHAR name
+        VARCHAR slug UK
+        UUID owner_id FK
+        VARCHAR status
+        VARCHAR logo_url
+        VARCHAR primary_color
+        TIMESTAMPTZ created_at
+    }
+
+    USERS {
+        UUID id PK
+        VARCHAR name
+        VARCHAR email UK
+        VARCHAR password_hash
+        VARCHAR role
+        UUID restaurant_id FK
+        BOOLEAN is_active
+        TIMESTAMPTZ created_at
+    }
+
+    BRANCHES {
+        UUID id PK
+        UUID restaurant_id FK
+        VARCHAR name
+        VARCHAR address
+        BOOLEAN is_active
+        TIMESTAMPTZ created_at
+    }
+
+    MANAGER_BRANCHES {
+        UUID user_id PK, FK
+        UUID branch_id PK, FK
+    }
+
+    TABLES {
+        UUID id PK
+        UUID restaurant_id FK
+        UUID branch_id FK
+        VARCHAR label
+        VARCHAR qr_token UK
+        BOOLEAN is_active
+        TIMESTAMPTZ created_at
+    }
+
+    FEEDBACKS {
+        UUID id PK
+        UUID restaurant_id FK
+        UUID branch_id FK
+        UUID table_id FK
+        SMALLINT rating
+        TEXT comment
+        VARCHAR customer_name
+        VARCHAR customer_phone
+        BOOLEAN is_anonymous
+        VARCHAR language
+        TIMESTAMPTZ created_at
+    }
+
+    AI_SUMMARIES {
+        UUID id PK
+        UUID restaurant_id FK
+        UUID branch_id FK
+        UUID requested_by FK
+        DATE date_from
+        DATE date_to
+        VARCHAR input_hash
+        INT comment_count
+        JSONB result
+        VARCHAR status
+        TIMESTAMPTZ created_at
+    }
+
+    AI_USAGE_LOGS {
+        UUID id PK
+        UUID restaurant_id FK
+        UUID summary_id FK
+        INT input_tokens
+        INT output_tokens
+        VARCHAR status
+        TIMESTAMPTZ created_at
+    }
+
+    REFRESH_TOKENS {
+        UUID id PK
+        VARCHAR token_hash UK
+        UUID user_id FK
+        TIMESTAMPTZ expires_at
+        BOOLEAN used
+        TIMESTAMPTZ created_at
+    }
+
+    RESTAURANTS ||--o{ USERS : employs
+    USERS o|--o| RESTAURANTS : owns
+    RESTAURANTS ||--o{ BRANCHES : has
+    USERS ||--o{ MANAGER_BRANCHES : assigned
+    BRANCHES ||--o{ MANAGER_BRANCHES : receives
+    RESTAURANTS ||--o{ TABLES : contains
+    BRANCHES ||--o{ TABLES : contains
+    RESTAURANTS ||--o{ FEEDBACKS : receives
+    BRANCHES ||--o{ FEEDBACKS : receives
+    TABLES ||--o{ FEEDBACKS : receives
+    RESTAURANTS ||--o{ AI_SUMMARIES : owns
+    BRANCHES ||--o{ AI_SUMMARIES : summarizes
+    USERS o|--o{ AI_SUMMARIES : requests
+    RESTAURANTS ||--o{ AI_USAGE_LOGS : tracks
+    AI_SUMMARIES o|--o{ AI_USAGE_LOGS : records
+    USERS ||--o{ REFRESH_TOKENS : holds
