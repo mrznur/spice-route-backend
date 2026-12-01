@@ -1,6 +1,6 @@
 
 #!/usr/bin/env bash
-# Analytics API smoke test.
+# Analytics and feedback inbox API smoke test.
 # Requires the backend running with the LOCAL profile on localhost:8080.
 # Creates uniquely named test accounts and data; these remain in the database.
 
@@ -167,19 +167,47 @@ for body in \
 done
 check "five feedbacks submitted" yes "$ok"
 
-# ---- summary ----
-S=$(get "$COOKIE_A" "/api/analytics/summary")
 has() {
   case "$2" in *"$3"*) result=yes;; *) result=no;; esac
   check "$1" "$4" "$result"
 }
+
+# ---- feedback inbox filters ----
+F=$(get "$COOKIE_A" "/api/feedback")
+has "inbox returns five feedback records" "$F" '"totalElements":5' yes
+
+has "inbox filter by first table" \
+  "$(get "$COOKIE_A" "/api/feedback?tableId=$T1ID")" \
+  '"totalElements":3' yes
+
+has "inbox filter by second table" \
+  "$(get "$COOKIE_A" "/api/feedback?tableId=$T2ID")" \
+  '"totalElements":2' yes
+
+has "inbox filter by English" \
+  "$(get "$COOKIE_A" "/api/feedback?language=en")" \
+  '"totalElements":5' yes
+
+has "inbox filter by Bangla returns zero" \
+  "$(get "$COOKIE_A" "/api/feedback?language=bn")" \
+  '"totalElements":0' yes
+
+has "inbox combined table and language filters" \
+  "$(get "$COOKIE_A" "/api/feedback?tableId=$T1ID&language=%20EN%20")" \
+  '"totalElements":3' yes
+
+check "inbox rejects unsupported language (400)" \
+  400 "$(gcode "$COOKIE_A" "/api/feedback?language=fr")"
+
+# ---- analytics summary ----
+S=$(get "$COOKIE_A" "/api/analytics/summary")
 
 has "summary total is 5" "$S" '"total":5' yes
 has "summary average is 3.4" "$S" '"averageRating":3.4' yes
 has "two comments" "$S" '"withComments":2' yes
 has "star counts are correct" "$S" '"ratingCounts":{"1":1,"2":1,"3":0,"4":1,"5":2}' yes
 
-# ---- filters ----
+# ---- analytics filters ----
 has "filter by branch" "$(get "$COOKIE_A" "/api/analytics/summary?branchId=$BR1")" '"total":3' yes
 has "minimum rating filter" "$(get "$COOKIE_A" "/api/analytics/summary?minRating=4")" '"total":3' yes
 has "maximum rating filter" "$(get "$COOKIE_A" "/api/analytics/summary?maxRating=2")" '"total":2' yes
@@ -194,7 +222,7 @@ has "today-only date range" "$(get "$COOKIE_A" "/api/analytics/summary?from=$TOD
 has "future date range is empty" "$(get "$COOKIE_A" "/api/analytics/summary?from=2099-01-01")" '"total":0' yes
 has "past date range is empty" "$(get "$COOKIE_A" "/api/analytics/summary?to=2000-01-01")" '"total":0' yes
 
-# ---- invalid input ----
+# ---- invalid analytics input ----
 check "min rating greater than max (400)" 400 "$(gcode "$COOKIE_A" "/api/analytics/summary?minRating=5&maxRating=1")"
 check "rating outside range (400)" 400 "$(gcode "$COOKIE_A" "/api/analytics/summary?minRating=9")"
 check "from after to (400)" 400 "$(gcode "$COOKIE_A" "/api/analytics/summary?from=2026-02-01&to=2026-01-01")"
@@ -214,7 +242,7 @@ BRN=$(get "$COOKIE_A" "/api/analytics/branches")
 has "Gulshan has three feedbacks" "$BRN" '"branchName":"Gulshan","count":3' yes
 has "Banani has two feedbacks" "$BRN" '"branchName":"Banani","count":2' yes
 
-# ---- manager scope ----
+# ---- manager setup and analytics scope ----
 CSRF_A=$(get_csrf "$COOKIE_A")
 post "$COOKIE_A" "$CSRF_A" "/api/managers" \
   "{\"name\":\"Analytics Manager\",\"email\":\"manager${RUN}@test.com\",\"password\":\"Password123\",\"branchIds\":[\"$BR1\"]}" >/dev/null
@@ -239,14 +267,53 @@ check "manager cannot filter unassigned branch (404)" 404 "$(gcode "$COOKIE_M" "
 check "manager cannot filter unassigned table (404)" 404 "$(gcode "$COOKIE_M" "/api/analytics/summary?tableId=$T2ID")"
 has "manager trend is branch-scoped" "$(get "$COOKIE_M" "/api/analytics/trend")" '"count":3' yes
 
-# ---- tenant isolation ----
-has "owner B sees no owner A feedback" "$(get "$COOKIE_B" "/api/analytics/summary")" '"total":0' yes
-check "owner B branch comparison is empty" "[]" "$(get "$COOKIE_B" "/api/analytics/branches")"
-check "owner B cannot filter owner A branch (404)" 404 "$(gcode "$COOKIE_B" "/api/analytics/summary?branchId=$BR1")"
-check "owner B cannot filter owner A table (404)" 404 "$(gcode "$COOKIE_B" "/api/analytics/summary?tableId=$T1ID")"
+# ---- feedback inbox access control ----
+has "manager inbox sees only assigned branch feedback" \
+  "$(get "$COOKIE_M" "/api/feedback")" \
+  '"totalElements":3' yes
 
-check "analytics without login (401)" 401 "$(curl -sS -o /dev/null -w "%{http_code}" "$BASE/api/analytics/summary")"
+has "manager inbox sees assigned branch table" \
+  "$(get "$COOKIE_M" "/api/feedback?tableId=$T1ID")" \
+  '"totalElements":3' yes
+
+check "manager inbox cannot filter unassigned branch (404)" \
+  404 "$(gcode "$COOKIE_M" "/api/feedback?branchId=$BR2")"
+
+check "manager inbox cannot filter unassigned table (404)" \
+  404 "$(gcode "$COOKIE_M" "/api/feedback?tableId=$T2ID")"
+
+# ---- tenant isolation ----
+has "owner B sees no owner A feedback" \
+  "$(get "$COOKIE_B" "/api/analytics/summary")" \
+  '"total":0' yes
+
+check "owner B branch comparison is empty" "[]" \
+  "$(get "$COOKIE_B" "/api/analytics/branches")"
+
+check "owner B cannot filter owner A branch (404)" \
+  404 "$(gcode "$COOKIE_B" "/api/analytics/summary?branchId=$BR1")"
+
+check "owner B cannot filter owner A table (404)" \
+  404 "$(gcode "$COOKIE_B" "/api/analytics/summary?tableId=$T1ID")"
+
+has "owner B inbox sees no owner A feedback" \
+  "$(get "$COOKIE_B" "/api/feedback")" \
+  '"totalElements":0' yes
+
+check "owner B inbox cannot filter owner A branch (404)" \
+  404 "$(gcode "$COOKIE_B" "/api/feedback?branchId=$BR1")"
+
+check "owner B inbox cannot filter owner A table (404)" \
+  404 "$(gcode "$COOKIE_B" "/api/feedback?tableId=$T1ID")"
+
+# ---- unauthenticated access ----
+check "analytics without login (401)" \
+  401 "$(curl -sS -o /dev/null -w "%{http_code}" "$BASE/api/analytics/summary")"
+
+check "feedback inbox without login (401)" \
+  401 "$(curl -sS -o /dev/null -w "%{http_code}" "$BASE/api/feedback")"
 
 echo
 echo "Passed: $pass   Failed: $fail"
 [ "$fail" -eq 0 ]
+cat src/main/java/com/spiceroute/feedback/auth/AuthController.java

@@ -1,3 +1,4 @@
+
 package com.spiceroute.feedback.ai;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -116,6 +117,8 @@ public class AiSummaryService {
                 restaurantId,
                 Set.of(req.branchId()),
                 req.branchId(),
+                null,
+                null,
                 null,
                 null,
                 from,

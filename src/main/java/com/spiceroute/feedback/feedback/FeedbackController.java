@@ -1,3 +1,4 @@
+
 package com.spiceroute.feedback.feedback;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -11,12 +12,18 @@ import org.springframework.web.bind.annotation.*;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Set;
 import java.util.UUID;
+
+import com.spiceroute.feedback.common.ApiException;
 
 @Tag(name = "Feedback", description = "Customer feedback submission and dashboard listing")
 @RestController
 @RequestMapping("/api")
 public class FeedbackController {
+
+    private static final Set<String> ALLOWED_LANGUAGES =
+            Set.of("en", "bn", "banglish");
 
     private final FeedbackService service;
     private final ZoneId zone;
@@ -41,13 +48,30 @@ public class FeedbackController {
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','OWNER','MANAGER')")
     public FeedbackPageResponse list(
             @RequestParam(required = false) UUID branchId,
+            @RequestParam(required = false) UUID tableId,
             @RequestParam(required = false) Short minRating,
             @RequestParam(required = false) Short maxRating,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) String language,
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
+        String normalizedLanguage = language == null
+                ? null
+                : language.trim().toLowerCase();
+
+        if (normalizedLanguage != null
+                && !normalizedLanguage.isEmpty()
+                && !ALLOWED_LANGUAGES.contains(normalizedLanguage)) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "Language must be en, bn, or banglish"
+            );
+        }
+
         Instant fromInstant = from == null
                 ? null
                 : from.atStartOfDay(zone).toInstant();
@@ -57,8 +81,15 @@ public class FeedbackController {
                 : to.plusDays(1).atStartOfDay(zone).toInstant();
 
         return service.list(
-                branchId, minRating, maxRating,
-                fromInstant, toInstant, page, size
+                branchId,
+                tableId,
+                minRating,
+                maxRating,
+                normalizedLanguage,
+                fromInstant,
+                toInstant,
+                page,
+                size
         );
     }
 

@@ -21,14 +21,16 @@ public final class FeedbackSpecs {
     public static Specification<Feedback> searchAllBranches(
             UUID restaurantId,
             UUID branchId,
+            UUID tableId,
             Short minRating,
             Short maxRating,
+            String language,
             Instant from,
             Instant toExclusive
     ) {
         return search(
-                restaurantId, null, branchId,
-                minRating, maxRating, from, toExclusive
+                restaurantId, null, branchId, tableId,
+                minRating, maxRating, language, from, toExclusive
         );
     }
 
@@ -37,14 +39,16 @@ public final class FeedbackSpecs {
      */
     public static Specification<Feedback> searchPlatformWide(
             UUID branchId,
+            UUID tableId,
             Short minRating,
             Short maxRating,
+            String language,
             Instant from,
             Instant toExclusive
     ) {
         return build(
-                null, null, branchId,
-                minRating, maxRating, from, toExclusive,
+                null, null, branchId, tableId,
+                minRating, maxRating, language, from, toExclusive,
                 false
         );
     }
@@ -61,14 +65,16 @@ public final class FeedbackSpecs {
             UUID restaurantId,
             Set<UUID> allowedBranchIds,
             UUID branchId,
+            UUID tableId,
             Short minRating,
             Short maxRating,
+            String language,
             Instant from,
             Instant toExclusive
     ) {
         return build(
-                restaurantId, allowedBranchIds, branchId,
-                minRating, maxRating, from, toExclusive,
+                restaurantId, allowedBranchIds, branchId, tableId,
+                minRating, maxRating, language, from, toExclusive,
                 true
         );
     }
@@ -77,8 +83,10 @@ public final class FeedbackSpecs {
             UUID restaurantId,
             Set<UUID> allowedBranchIds,
             UUID branchId,
+            UUID tableId,
             Short minRating,
             Short maxRating,
+            String language,
             Instant from,
             Instant toExclusive,
             boolean filterRestaurant
@@ -108,6 +116,12 @@ public final class FeedbackSpecs {
                 );
             }
 
+            if (tableId != null) {
+                predicates.add(
+                        cb.equal(root.get("tableId"), tableId)
+                );
+            }
+
             if (minRating != null) {
                 predicates.add(
                         cb.greaterThanOrEqualTo(
@@ -119,6 +133,15 @@ public final class FeedbackSpecs {
                 predicates.add(
                         cb.lessThanOrEqualTo(
                                 root.get("rating"), maxRating)
+                );
+            }
+
+            if (language != null && !language.isBlank()) {
+                predicates.add(
+                        cb.equal(
+                                root.get("language"),
+                                language.toLowerCase()
+                        )
                 );
             }
 

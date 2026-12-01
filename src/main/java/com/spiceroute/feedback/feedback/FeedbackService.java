@@ -20,12 +20,12 @@ import com.spiceroute.feedback.security.CurrentUser;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
-import org.springframework.data.domain.Sort;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -79,7 +79,6 @@ public class FeedbackService {
     @Transactional
     public FeedbackResponse submit(SubmitFeedbackRequest req) {
         String token = req.qrToken().trim();
-
         String ip = clientIp();
 
         if (!limiter.tryAcquire("ip:" + ip, perIpLimit, IP_WINDOW)
@@ -169,8 +168,10 @@ public class FeedbackService {
     @Transactional(readOnly = true)
     public FeedbackPageResponse list(
             UUID branchId,
+            UUID tableId,
             Short minRating,
             Short maxRating,
+            String language,
             Instant from,
             Instant to,
             int page,
@@ -187,37 +188,61 @@ public class FeedbackService {
 
         validateBranchFilter(branchId, allowedBranchIds, role, restaurantId);
 
+        if (language != null && !ALLOWED_LANGUAGES.contains(language)) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "Unsupported feedback language"
+            );
+        }
+
+        validateTableFilter(
+                tableId, branchId, allowedBranchIds, role, restaurantId
+        );
+
         int safePage = Math.max(page, 0);
         int safeSize = Math.max(1, Math.min(size, 100));
 
         PageRequest pageRequest = PageRequest.of(
-        safePage,
-        safeSize,
-        Sort.by(
-                Sort.Order.desc("createdAt"),
-                Sort.Order.desc("id")
+                safePage,
+                safeSize,
+                Sort.by(
+                        Sort.Order.desc("createdAt"),
+                        Sort.Order.desc("id")
                 )
         );
 
         var spec = role == Role.SUPER_ADMIN
                 ? FeedbackSpecs.searchPlatformWide(
-                        branchId, minRating, maxRating, from, to
+                        branchId, tableId, minRating, maxRating,
+                        language, from, to
                 )
                 : FeedbackSpecs.search(
-                        restaurantId,
-                        allowedBranchIds,
-                        branchId,
-                        minRating,
-                        maxRating,
-                        from,
-                        to
+                        restaurantId, allowedBranchIds, branchId, tableId,
+                        minRating, maxRating, language, from, to
                 );
 
         Page<Feedback> result = feedbacks.findAll(spec, pageRequest);
 
+        // Load labels in one query for the current page.
+        List<UUID> tableIds = result.getContent()
+                .stream()
+                .map(Feedback::getTableId)
+                .distinct()
+                .toList();
+
+        var tableLabels = tables.findAllById(tableIds)
+                .stream()
+                .collect(Collectors.toMap(
+                        DiningTable::getId,
+                        DiningTable::getLabel
+                ));
+
         List<FeedbackResponse> content = result.getContent()
                 .stream()
-                .map(FeedbackResponse::from)
+                .map(feedback -> FeedbackResponse.forDashboard(
+                        feedback,
+                        tableLabels.get(feedback.getTableId())
+                ))
                 .toList();
 
         return new FeedbackPageResponse(
@@ -286,16 +311,11 @@ public class FeedbackService {
     ) {
         var spec = role == Role.SUPER_ADMIN
                 ? FeedbackSpecs.searchPlatformWide(
-                        branchId, rating, rating, null, null
+                        branchId, null, rating, rating, null, null, null
                 )
                 : FeedbackSpecs.search(
-                        restaurantId,
-                        allowedBranchIds,
-                        branchId,
-                        rating,
-                        rating,
-                        null,
-                        null
+                        restaurantId, allowedBranchIds, branchId, null,
+                        rating, rating, null, null, null
                 );
 
         return feedbacks.count(spec);
@@ -304,7 +324,7 @@ public class FeedbackService {
     /**
      * OWNER: null means all branches in their restaurant.
      * MANAGER: assigned branch IDs only.
-     * SUPER_ADMIN: null means platform-wide; handled separately.
+     * SUPER_ADMIN: null means platform-wide.
      */
     private Set<UUID> getAllowedBranchIds(AuthPrincipal principal) {
         if (principal.role() == Role.SUPER_ADMIN
@@ -351,6 +371,40 @@ public class FeedbackService {
             throw new ApiException(
                     HttpStatus.NOT_FOUND,
                     "Branch not found"
+            );
+        }
+    }
+
+    private void validateTableFilter(
+            UUID tableId,
+            UUID branchId,
+            Set<UUID> allowedBranchIds,
+            Role role,
+            UUID restaurantId
+    ) {
+        if (tableId == null) {
+            return;
+        }
+
+        DiningTable table = tables.findById(tableId)
+                .orElseThrow(() -> new ApiException(
+                        HttpStatus.NOT_FOUND,
+                        "Table not found"
+                ));
+
+        boolean sameRestaurant = role == Role.SUPER_ADMIN
+                || table.getRestaurantId().equals(restaurantId);
+
+        boolean allowedBranch = allowedBranchIds == null
+                || allowedBranchIds.contains(table.getBranchId());
+
+        boolean sameRequestedBranch = branchId == null
+                || branchId.equals(table.getBranchId());
+
+        if (!sameRestaurant || !allowedBranch || !sameRequestedBranch) {
+            throw new ApiException(
+                    HttpStatus.NOT_FOUND,
+                    "Table not found"
             );
         }
     }
