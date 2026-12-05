@@ -35,11 +35,19 @@ public class SecurityConfig {
             HttpSecurity http,
             JwtService jwtService,
             UserRepository users,
-            RestaurantRepository restaurants
+            RestaurantRepository restaurants,
+            @Value("${app.cookie.secure:false}") boolean cookieSecure,
+            @Value("${app.cookie.same-site:Lax}") String cookieSameSite
     ) throws Exception {
 
         CookieCsrfTokenRepository csrfRepository =
                 CookieCsrfTokenRepository.withHttpOnlyFalse();
+
+        csrfRepository.setCookieCustomizer(cookie -> cookie
+                .secure(cookieSecure)
+                .sameSite(cookieSameSite)
+                .path("/")
+        );
 
         http
                 .csrf(csrf -> csrf
