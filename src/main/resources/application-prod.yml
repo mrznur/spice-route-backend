@@ -37,6 +37,7 @@ springdoc:
     enabled: ${SWAGGER_ENABLED:false}
 
 app:
+  public-base-url: ${PUBLIC_BASE_URL}
   gemini:
     api-key: ${GEMINI_API_KEY:disabled}
     model: ${GEMINI_MODEL:gemini-flash-lite-latest}
@@ -53,3 +54,7 @@ app:
 
   cors:
     allowed-origins: ${CORS_ORIGINS}
+
+logging:
+  level:
+    org.springframework.security: INFO

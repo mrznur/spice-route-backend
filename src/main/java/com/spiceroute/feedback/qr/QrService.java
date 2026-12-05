@@ -38,7 +38,7 @@ public class QrService {
 
     private final String publicBaseUrl;
 
-    public QrService(@Value("${PUBLIC_BASE_URL:http://localhost:3000}") String publicBaseUrl) {
+    public QrService(@Value("${app.public-base-url:${PUBLIC_BASE_URL:http://localhost:3000}}") String publicBaseUrl)  {
         this.publicBaseUrl = publicBaseUrl.replaceAll("/+$", "");
     }
 
