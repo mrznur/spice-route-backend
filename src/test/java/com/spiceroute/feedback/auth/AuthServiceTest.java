@@ -13,6 +13,9 @@ import com.spiceroute.feedback.repository.RestaurantRepository;
 import com.spiceroute.feedback.repository.UserRepository;
 import com.spiceroute.feedback.security.JwtService;
 
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtException;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -21,6 +24,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -146,11 +150,11 @@ class AuthServiceTest {
         when(users.findByEmail(email)).thenReturn(Optional.of(user));
         when(encoder.matches(password, "hashed-password")).thenReturn(true);
         when(restaurants.findById(restaurantId))
-            .thenReturn(Optional.of(restaurant));
+                .thenReturn(Optional.of(restaurant));
 
         ApiException exception = assertThrows(
-            ApiException.class,
-            () -> authService.login(new LoginRequest(email, password))
+                ApiException.class,
+                () -> authService.login(new LoginRequest(email, password))
         );
 
         assertEquals(HttpStatus.FORBIDDEN, exception.getStatus());
@@ -158,6 +162,7 @@ class AuthServiceTest {
         verify(restaurants).findById(restaurantId);
         verifyNoInteractions(refreshTokens, jwt);
     }
+
     @Test
     void superAdminCanLoginWithoutRestaurant() {
         User user = createUser(Role.SUPER_ADMIN, null, true);
@@ -176,6 +181,100 @@ class AuthServiceTest {
 
         verifyNoInteractions(restaurants);
         verify(refreshTokens).save(any(RefreshToken.class));
+    }
+
+    @Test
+    void logoutRevokesValidRefreshToken() {
+        String rawToken = "valid-refresh-token";
+        UUID tokenId = UUID.randomUUID();
+
+        Claims claims = mock(Claims.class);
+        RefreshToken storedToken = mock(RefreshToken.class);
+
+        when(jwt.parse(rawToken)).thenReturn(claims);
+        when(claims.get("typ", String.class)).thenReturn("refresh");
+        when(refreshTokens.findByTokenHash(JwtService.hash(rawToken)))
+                .thenReturn(Optional.of(storedToken));
+        when(storedToken.isUsed()).thenReturn(false);
+        when(storedToken.getExpiresAt())
+                .thenReturn(Instant.now().plusSeconds(3600));
+        when(storedToken.getId()).thenReturn(tokenId);
+
+        assertDoesNotThrow(() -> authService.logout(rawToken));
+
+        verify(refreshTokens).consumeIfUnused(tokenId);
+    }
+
+    @Test
+    void logoutIgnoresMissingOrBlankRefreshToken() {
+        assertDoesNotThrow(() -> authService.logout(null));
+        assertDoesNotThrow(() -> authService.logout(""));
+
+        verifyNoInteractions(jwt, refreshTokens);
+    }
+
+    @Test
+    void logoutIgnoresInvalidJwt() {
+        String rawToken = "invalid-token";
+
+        when(jwt.parse(rawToken))
+                .thenThrow(new JwtException("Invalid token"));
+
+        assertDoesNotThrow(() -> authService.logout(rawToken));
+
+        verifyNoInteractions(refreshTokens);
+    }
+
+    @Test
+    void logoutIgnoresAccessToken() {
+        String rawToken = "access-token";
+
+        Claims claims = mock(Claims.class);
+
+        when(jwt.parse(rawToken)).thenReturn(claims);
+        when(claims.get("typ", String.class)).thenReturn("access");
+
+        assertDoesNotThrow(() -> authService.logout(rawToken));
+
+        verifyNoInteractions(refreshTokens);
+    }
+
+    @Test
+    void logoutDoesNotRevokeAlreadyUsedRefreshToken() {
+        String rawToken = "already-used-token";
+
+        Claims claims = mock(Claims.class);
+        RefreshToken storedToken = mock(RefreshToken.class);
+
+        when(jwt.parse(rawToken)).thenReturn(claims);
+        when(claims.get("typ", String.class)).thenReturn("refresh");
+        when(refreshTokens.findByTokenHash(JwtService.hash(rawToken)))
+                .thenReturn(Optional.of(storedToken));
+        when(storedToken.isUsed()).thenReturn(true);
+
+        assertDoesNotThrow(() -> authService.logout(rawToken));
+
+        verify(refreshTokens, never()).consumeIfUnused(any());
+    }
+
+    @Test
+    void logoutDoesNotRevokeExpiredRefreshToken() {
+        String rawToken = "expired-refresh-token";
+
+        Claims claims = mock(Claims.class);
+        RefreshToken storedToken = mock(RefreshToken.class);
+
+        when(jwt.parse(rawToken)).thenReturn(claims);
+        when(claims.get("typ", String.class)).thenReturn("refresh");
+        when(refreshTokens.findByTokenHash(JwtService.hash(rawToken)))
+                .thenReturn(Optional.of(storedToken));
+        when(storedToken.isUsed()).thenReturn(false);
+        when(storedToken.getExpiresAt())
+                .thenReturn(Instant.now().minusSeconds(3600));
+
+        assertDoesNotThrow(() -> authService.logout(rawToken));
+
+        verify(refreshTokens, never()).consumeIfUnused(any());
     }
 
     private User createUser(
