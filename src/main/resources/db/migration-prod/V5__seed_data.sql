@@ -1,0 +1,3 @@
+-- Seed data is not applied in production.
+-- This file exists to satisfy Flyway's migration history validation
+-- because V5 was applied during initial deployment under the local profile.
