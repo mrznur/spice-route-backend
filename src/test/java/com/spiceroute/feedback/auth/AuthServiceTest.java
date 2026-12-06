@@ -12,6 +12,7 @@ import com.spiceroute.feedback.repository.RefreshTokenRepository;
 import com.spiceroute.feedback.repository.RestaurantRepository;
 import com.spiceroute.feedback.repository.UserRepository;
 import com.spiceroute.feedback.security.JwtService;
+import com.spiceroute.feedback.subscription.SubscriptionService;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
@@ -53,6 +54,9 @@ class AuthServiceTest {
     @Mock
     private RefreshTokenRevocationService revocationService;
 
+    @Mock
+    private SubscriptionService subscriptionService;
+
     private AuthService authService;
 
     private final String email = "owner@example.com";
@@ -67,7 +71,8 @@ class AuthServiceTest {
                 encoder,
                 jwt,
                 new SlidingWindowRateLimiter(),
-                revocationService
+                revocationService,
+                subscriptionService
         );
     }
 

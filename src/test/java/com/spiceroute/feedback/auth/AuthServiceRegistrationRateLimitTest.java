@@ -7,6 +7,7 @@ import com.spiceroute.feedback.repository.RefreshTokenRepository;
 import com.spiceroute.feedback.repository.RestaurantRepository;
 import com.spiceroute.feedback.repository.UserRepository;
 import com.spiceroute.feedback.security.JwtService;
+import com.spiceroute.feedback.subscription.SubscriptionService;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -33,7 +34,8 @@ class AuthServiceRegistrationRateLimitTest {
                 mock(PasswordEncoder.class),
                 mock(JwtService.class),
                 new SlidingWindowRateLimiter(),
-                mock(RefreshTokenRevocationService.class)
+                mock(RefreshTokenRevocationService.class),
+                mock(SubscriptionService.class)
         );
 
         String clientIp = "192.168.1.100";

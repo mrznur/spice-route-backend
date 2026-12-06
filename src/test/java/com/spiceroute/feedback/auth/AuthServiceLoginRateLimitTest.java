@@ -1,4 +1,3 @@
-
 package com.spiceroute.feedback.auth;
 
 import com.spiceroute.feedback.common.ApiException;
@@ -7,6 +6,7 @@ import com.spiceroute.feedback.repository.RefreshTokenRepository;
 import com.spiceroute.feedback.repository.RestaurantRepository;
 import com.spiceroute.feedback.repository.UserRepository;
 import com.spiceroute.feedback.security.JwtService;
+import com.spiceroute.feedback.subscription.SubscriptionService;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -37,7 +37,8 @@ class AuthServiceLoginRateLimitTest {
                 mock(PasswordEncoder.class),
                 mock(JwtService.class),
                 limiter,
-                mock(RefreshTokenRevocationService.class)
+                mock(RefreshTokenRevocationService.class),
+                mock(SubscriptionService.class)
         );
 
         LoginRequest request = new LoginRequest(
@@ -45,7 +46,6 @@ class AuthServiceLoginRateLimitTest {
                 "wrong-password"
         );
 
-        // The first 10 attempts should return 401.
         for (int i = 0; i < 10; i++) {
             ApiException exception = assertThrows(
                     ApiException.class,
@@ -58,7 +58,6 @@ class AuthServiceLoginRateLimitTest {
             );
         }
 
-        // The 11th attempt should return 429.
         ApiException lockedException = assertThrows(
                 ApiException.class,
                 () -> authService.login(request)
@@ -69,7 +68,6 @@ class AuthServiceLoginRateLimitTest {
                 lockedException.getStatus()
         );
 
-        // The locked-out attempt must not query the database.
         verify(users, times(10))
                 .findByEmail("unknown@example.com");
     }

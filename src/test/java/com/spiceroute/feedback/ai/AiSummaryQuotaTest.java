@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -184,6 +185,92 @@ class AiSummaryQuotaTest {
                 eq(100),
                 eq(50)
         );
+    }
+
+    @Test
+    void stripsPiiFromGeneratedFindingsIssuesAndSuggestions() {
+        UUID restaurantId = UUID.randomUUID();
+        UUID branchId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        UUID reservationId = UUID.randomUUID();
+
+        authenticateOwner(userId, restaurantId);
+        mockBranch(restaurantId, branchId);
+        mockFeedback();
+        mockCacheMiss(restaurantId, branchId);
+
+        when(transactionService.reserveQuota(
+                eq(restaurantId),
+                eq(branchId),
+                any(LocalDate.class),
+                any(LocalDate.class),
+                anyString()
+        )).thenReturn(new AiSummaryTransactionService.ReservationResult(
+                null,
+                reservationId
+        ));
+
+        String geminiJson = """
+                {
+                  "overallSentiment": "positive",
+                  "praises": [
+                    {
+                      "finding": "My name is John Doe; call 01712345678",
+                      "mentionCount": 1,
+                      "examples": []
+                    }
+                  ],
+                  "complaints": [],
+                  "recurringIssues": [
+                    "Contact customer@example.com about the complaint"
+                  ],
+                  "suggestions": [
+                    "Call me at +1 212 555 0199"
+                  ]
+                }
+                """;
+
+        when(gemini.generate(anyString())).thenReturn(
+                new GeminiClient.GeminiResult(geminiJson, 100, 50)
+        );
+
+        AiSummary savedSummary = mockSavedSummary(branchId);
+
+        when(transactionService.completeReservation(
+                eq(reservationId),
+                any(AiSummary.class),
+                eq(100),
+                eq(50)
+        )).thenAnswer(invocation -> {
+            AiSummary submitted = invocation.getArgument(1);
+            when(savedSummary.getResult()).thenReturn(submitted.getResult());
+            return savedSummary;
+        });
+
+        AiSummaryResponse response =
+                aiSummaryService.summarise(request(branchId));
+
+        assertEquals(
+                "[name]; call [phone]",
+                response.praises().get(0).finding()
+        );
+
+        assertEquals(
+                "Contact [email] about the complaint",
+                response.recurringIssues().get(0)
+        );
+
+        assertEquals(
+                "Call me at [phone]",
+                response.suggestions().get(0)
+        );
+
+        String savedJson = savedSummary.getResult();
+
+        assertFalse(savedJson.contains("John Doe"));
+        assertFalse(savedJson.contains("01712345678"));
+        assertFalse(savedJson.contains("customer@example.com"));
+        assertFalse(savedJson.contains("+1 212 555 0199"));
     }
 
     @Test
@@ -376,4 +463,24 @@ class AiSummaryQuotaTest {
         feedback.setComment(comment);
         return feedback;
     }
+    @Test
+void usesDhakaLocalDateBoundariesForFeedbackSelection() {
+    LocalDate date = LocalDate.of(2026, 12, 5);
+
+    AiSummaryService.DateBounds bounds = AiSummaryService.dateBounds(
+            date,
+            date,
+            ZoneId.of("Asia/Dhaka")
+    );
+
+    assertEquals(
+            Instant.parse("2026-12-04T18:00:00Z"),
+            bounds.from()
+    );
+
+    assertEquals(
+            Instant.parse("2026-12-05T18:00:00Z"),
+            bounds.toExclusive()
+    );
+}
 }
