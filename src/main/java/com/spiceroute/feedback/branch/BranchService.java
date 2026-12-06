@@ -13,6 +13,7 @@ import com.spiceroute.feedback.repository.ManagerBranchRepository;
 import com.spiceroute.feedback.repository.RestaurantRepository;
 import com.spiceroute.feedback.security.AuthPrincipal;
 import com.spiceroute.feedback.security.CurrentUser;
+import com.spiceroute.feedback.subscription.SubscriptionLimitService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,17 +28,20 @@ public class BranchService {
     private final ManagerBranchRepository managerBranches;
     private final DiningTableRepository tables;
     private final RestaurantRepository restaurants;
+    private final SubscriptionLimitService subscriptionLimits;
 
     public BranchService(
             BranchRepository branches,
             ManagerBranchRepository managerBranches,
             DiningTableRepository tables,
-            RestaurantRepository restaurants
+            RestaurantRepository restaurants,
+            SubscriptionLimitService subscriptionLimits
     ) {
         this.branches = branches;
         this.managerBranches = managerBranches;
         this.tables = tables;
         this.restaurants = restaurants;
+        this.subscriptionLimits = subscriptionLimits;
     }
 
     @Transactional(readOnly = true)
@@ -101,6 +105,8 @@ public class BranchService {
             restaurantId = CurrentUser.restaurantId();
         }
 
+        subscriptionLimits.requireCanAddBranch(restaurantId);
+
         Branch branch = new Branch();
         branch.setRestaurantId(restaurantId);
         branch.setName(req.name().trim());
@@ -114,6 +120,11 @@ public class BranchService {
         Branch branch = branches.findByIdAndRestaurantId(
                         id, CurrentUser.restaurantId())
                 .orElseThrow(BranchService::notFound);
+
+        if (!branch.isActive()
+                && Boolean.TRUE.equals(req.active())) {
+            subscriptionLimits.requireCanAddBranch(branch.getRestaurantId());
+        }
 
         branch.setName(req.name().trim());
         branch.setAddress(req.address() == null ? null : req.address().trim());

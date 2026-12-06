@@ -25,4 +25,5 @@ public interface BranchRepository extends JpaRepository<Branch, UUID> {
 
     long countByRestaurantIdAndIdInAndActiveTrue(
             UUID restaurantId, Collection<UUID> ids);
+    long countByRestaurantIdAndActiveTrue(UUID restaurantId);
 }

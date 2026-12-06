@@ -2,15 +2,16 @@
 package com.spiceroute.feedback.admin;
 
 import com.spiceroute.feedback.branch.BranchRequest;
-import com.spiceroute.feedback.repository.BranchRepository;
 import com.spiceroute.feedback.branch.BranchResponse;
 import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.domain.Branch;
 import com.spiceroute.feedback.domain.DiningTable;
 import com.spiceroute.feedback.domain.Restaurant;
 import com.spiceroute.feedback.domain.RestaurantStatus;
+import com.spiceroute.feedback.repository.BranchRepository;
 import com.spiceroute.feedback.repository.DiningTableRepository;
 import com.spiceroute.feedback.repository.RestaurantRepository;
+import com.spiceroute.feedback.subscription.SubscriptionLimitService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,17 +26,20 @@ public class AdminService {
     private final RestaurantRepository restaurants;
     private final BranchRepository branches;
     private final DiningTableRepository tables;
+    private final SubscriptionLimitService subscriptionLimits;
 
     public AdminService(
             AdminRepository adminRepo,
             RestaurantRepository restaurants,
             BranchRepository branches,
-            DiningTableRepository tables
+            DiningTableRepository tables,
+            SubscriptionLimitService subscriptionLimits
     ) {
         this.adminRepo = adminRepo;
         this.restaurants = restaurants;
         this.branches = branches;
         this.tables = tables;
+        this.subscriptionLimits = subscriptionLimits;
     }
 
     /** B2.2 — All restaurants with owner info, branch count, feedback count. */
@@ -99,6 +103,7 @@ public class AdminService {
     @Transactional
     public BranchResponse createBranch(UUID restaurantId, BranchRequest req) {
         requireRestaurant(restaurantId);
+        subscriptionLimits.requireCanAddBranch(restaurantId);
 
         Branch branch = new Branch();
         branch.setRestaurantId(restaurantId);

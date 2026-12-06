@@ -2,5 +2,6 @@ target/
 .idea/
 *.iml
 .env
+.env.local
 project.md
 *-cookies.txt

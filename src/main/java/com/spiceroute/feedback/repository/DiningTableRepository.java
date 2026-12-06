@@ -13,4 +13,5 @@ public interface DiningTableRepository extends JpaRepository<DiningTable, UUID> 
     boolean existsByBranchIdAndLabel(UUID branchId, String label);
     long countByBranchIdAndActiveTrue(UUID branchId);
     Optional<DiningTable> findByQrToken(String qrToken);
+    long countByRestaurantIdAndActiveTrue(UUID restaurantId);
 }
