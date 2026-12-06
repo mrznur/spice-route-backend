@@ -16,13 +16,15 @@ import com.spiceroute.feedback.security.CurrentUser;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
-import java.time.ZoneOffset;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.HashSet;
@@ -47,6 +49,7 @@ public class AiSummaryService {
     private final BranchRepository branches;
     private final GeminiClient gemini;
     private final AiSummaryTransactionService transactionService;
+    private final ZoneId zone;
 
     private final ObjectMapper mapper = new ObjectMapper();
 
@@ -56,7 +59,8 @@ public class AiSummaryService {
             BranchService branchService,
             BranchRepository branches,
             GeminiClient gemini,
-            AiSummaryTransactionService transactionService
+            AiSummaryTransactionService transactionService,
+            @Value("${app.timezone:Asia/Dhaka}") String timezone
     ) {
         this.feedbacks = feedbacks;
         this.summaries = summaries;
@@ -64,7 +68,21 @@ public class AiSummaryService {
         this.branches = branches;
         this.gemini = gemini;
         this.transactionService = transactionService;
+        this.zone = ZoneId.of(timezone);
     }
+
+    static DateBounds dateBounds(
+            LocalDate dateFrom,
+            LocalDate dateTo,
+            ZoneId zone
+    ) {
+        return new DateBounds(
+                dateFrom.atStartOfDay(zone).toInstant(),
+                dateTo.plusDays(1).atStartOfDay(zone).toInstant()
+        );
+    }
+
+    record DateBounds(Instant from, Instant toExclusive) {}
 
     /**
      * Coordinates the AI summary workflow.
@@ -103,15 +121,15 @@ public class AiSummaryService {
             );
         }
 
-        // Fetch comments for the authorized branch and date range.
-        Instant from = req.dateFrom()
-                .atStartOfDay(ZoneOffset.UTC)
-                .toInstant();
+        // Fetch comments using the configured application timezone.
+        DateBounds bounds = dateBounds(
+                req.dateFrom(),
+                req.dateTo(),
+                zone
+        );
 
-        Instant to = req.dateTo()
-                .plusDays(1)
-                .atStartOfDay(ZoneOffset.UTC)
-                .toInstant();
+        Instant from = bounds.from();
+        Instant to = bounds.toExclusive();
 
         var spec = FeedbackSpecs.search(
                 restaurantId,
@@ -319,7 +337,9 @@ public class AiSummaryService {
                 return;
             }
 
-            String finding = node.path("finding").asText("").trim();
+            String finding = PiiStripper.strip(
+                    node.path("finding").asText("")
+            );
 
             if (finding.isBlank()) {
                 return;
@@ -329,7 +349,6 @@ public class AiSummaryService {
             count = Math.max(0, Math.min(count, sourceComments.size()));
 
             List<String> examples = new ArrayList<>();
-
             JsonNode examplesNode = node.path("examples");
 
             if (examplesNode.isArray()) {
@@ -375,7 +394,7 @@ public class AiSummaryService {
                 return;
             }
 
-            String value = node.asText().trim();
+            String value = PiiStripper.strip(node.asText());
 
             if (!value.isBlank()
                     && values.size() < 10

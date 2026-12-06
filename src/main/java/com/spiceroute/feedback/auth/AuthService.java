@@ -22,6 +22,7 @@ import com.spiceroute.feedback.repository.RefreshTokenRepository;
 import com.spiceroute.feedback.repository.RestaurantRepository;
 import com.spiceroute.feedback.repository.UserRepository;
 import com.spiceroute.feedback.security.JwtService;
+import com.spiceroute.feedback.subscription.SubscriptionService;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
@@ -40,6 +41,7 @@ public class AuthService {
     private final JwtService jwt;
     private final SlidingWindowRateLimiter limiter;
     private final RefreshTokenRevocationService revocationService;
+    private final SubscriptionService subscriptionService;
 
     public AuthService(
             UserRepository users,
@@ -48,7 +50,8 @@ public class AuthService {
             PasswordEncoder encoder,
             JwtService jwt,
             SlidingWindowRateLimiter limiter,
-            RefreshTokenRevocationService revocationService
+            RefreshTokenRevocationService revocationService,
+            SubscriptionService subscriptionService
     ) {
         this.users = users;
         this.restaurants = restaurants;
@@ -57,6 +60,7 @@ public class AuthService {
         this.jwt = jwt;
         this.limiter = limiter;
         this.revocationService = revocationService;
+        this.subscriptionService = subscriptionService;
     }
 
     @Transactional
@@ -92,6 +96,7 @@ public class AuthService {
         restaurant.setName(req.restaurantName().trim());
         restaurant.setSlug(uniqueSlug(req.restaurantName()));
         restaurant = restaurants.save(restaurant);
+        subscriptionService.createStarterSubscription(restaurant.getId());
 
         User owner = new User();
         owner.setName(req.name().trim());
