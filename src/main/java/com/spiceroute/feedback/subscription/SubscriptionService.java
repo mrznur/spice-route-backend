@@ -1,5 +1,9 @@
+
 package com.spiceroute.feedback.subscription;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
@@ -8,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.domain.Subscription;
+import com.spiceroute.feedback.domain.SubscriptionPlan;
 import com.spiceroute.feedback.domain.SubscriptionStatus;
 import com.spiceroute.feedback.repository.SubscriptionPlanRepository;
 import com.spiceroute.feedback.repository.SubscriptionRepository;
@@ -16,6 +21,7 @@ import com.spiceroute.feedback.repository.SubscriptionRepository;
 public class SubscriptionService {
 
     private static final String STARTER_PLAN_CODE = "STARTER";
+    private static final String GROWTH_PLAN_CODE = "GROWTH";
 
     private final SubscriptionPlanRepository plans;
     private final SubscriptionRepository subscriptions;
@@ -38,11 +44,7 @@ public class SubscriptionService {
                     ));
         }
 
-        var starterPlan = plans.findByCodeAndActiveTrue(STARTER_PLAN_CODE)
-                .orElseThrow(() -> new ApiException(
-                        HttpStatus.INTERNAL_SERVER_ERROR,
-                        "The Starter subscription plan is not configured"
-                ));
+        SubscriptionPlan starterPlan = getActivePlan(STARTER_PLAN_CODE);
 
         Subscription subscription = new Subscription();
         subscription.setRestaurantId(restaurantId);
@@ -51,5 +53,257 @@ public class SubscriptionService {
         subscription.setGrandfathered(false);
 
         return subscriptions.save(subscription);
+    }
+
+    @Transactional(readOnly = true)
+    public List<SubscriptionPlanResponse> getPublicPlans() {
+        return plans.findByPublicPlanTrueAndActiveTrueOrderByMonthlyPriceBdtAsc()
+                .stream()
+                .map(SubscriptionPlanResponse::from)
+                .toList();
+    }
+
+    @Transactional
+    public SubscriptionResponse getCurrentSubscription(UUID restaurantId) {
+        Subscription subscription = getSubscription(restaurantId);
+        SubscriptionPlan plan = getPlan(subscription);
+
+        return SubscriptionResponse.from(
+                subscription,
+                SubscriptionPlanResponse.from(plan)
+        );
+    }
+
+    @Transactional
+    public SubscriptionResponse startGrowthTrial(UUID restaurantId) {
+        Subscription subscription = getSubscription(restaurantId);
+
+        if (subscription.isGrandfathered()) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Your restaurant already has a grandfathered subscription"
+            );
+        }
+
+        if (subscription.getStatus() != SubscriptionStatus.ACTIVE) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "An active Starter subscription is required to start a trial"
+            );
+        }
+
+        SubscriptionPlan currentPlan = getPlan(subscription);
+
+        if (!STARTER_PLAN_CODE.equals(currentPlan.getCode())) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "A Growth trial can only be started from the Starter plan"
+            );
+        }
+
+        if (subscription.getTrialStartedAt() != null) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Your restaurant has already used its Growth trial"
+            );
+        }
+
+        SubscriptionPlan growthPlan = getActivePlan(GROWTH_PLAN_CODE);
+
+        if (growthPlan.getTrialDays() <= 0) {
+            throw new ApiException(
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    "The Growth trial is not configured"
+            );
+        }
+
+        Instant now = Instant.now();
+
+        subscription.setPlanId(growthPlan.getId());
+        subscription.setStatus(SubscriptionStatus.TRIALING);
+        subscription.setTrialStartedAt(now);
+        subscription.setTrialEndsAt(
+                now.plus(growthPlan.getTrialDays(), ChronoUnit.DAYS)
+        );
+        subscription.setCurrentPeriodStart(null);
+        subscription.setCurrentPeriodEnd(null);
+        subscription.setCancelAtPeriodEnd(false);
+        subscription.setCancelledAt(null);
+
+        Subscription saved = subscriptions.save(subscription);
+
+        return SubscriptionResponse.from(
+                saved,
+                SubscriptionPlanResponse.from(growthPlan)
+        );
+    }
+
+    @Transactional
+    public SubscriptionResponse cancelSubscription(UUID restaurantId) {
+        Subscription subscription = getSubscription(restaurantId);
+
+        if (subscription.isGrandfathered()) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Grandfathered subscriptions cannot be cancelled through this endpoint"
+            );
+        }
+
+        SubscriptionPlan currentPlan = getPlan(subscription);
+
+        if (subscription.getStatus() == SubscriptionStatus.CANCELLED
+                || subscription.getStatus() == SubscriptionStatus.EXPIRED) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "This subscription is already cancelled or expired"
+            );
+        }
+
+        if (subscription.getStatus() == SubscriptionStatus.TRIALING) {
+            SubscriptionPlan starterPlan = getActivePlan(STARTER_PLAN_CODE);
+
+            subscription.setPlanId(starterPlan.getId());
+            subscription.setStatus(SubscriptionStatus.ACTIVE);
+            subscription.setCancelledAt(Instant.now());
+            subscription.setCancelAtPeriodEnd(false);
+            subscription.setCurrentPeriodStart(null);
+            subscription.setCurrentPeriodEnd(null);
+
+            Subscription saved = subscriptions.save(subscription);
+
+            return SubscriptionResponse.from(
+                    saved,
+                    SubscriptionPlanResponse.from(starterPlan)
+            );
+        }
+
+        if (STARTER_PLAN_CODE.equals(currentPlan.getCode())) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "The free Starter plan does not require cancellation"
+            );
+        }
+
+        if (subscription.getStatus() != SubscriptionStatus.ACTIVE) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Only active subscriptions can be cancelled"
+            );
+        }
+
+        if (subscription.isCancelAtPeriodEnd()) {
+            return SubscriptionResponse.from(
+                    subscription,
+                    SubscriptionPlanResponse.from(currentPlan)
+            );
+        }
+
+        Instant periodEnd = subscription.getCurrentPeriodEnd();
+
+        if (periodEnd == null) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "This subscription has no billing period configured"
+            );
+        }
+
+        if (!periodEnd.isAfter(Instant.now())) {
+            moveToStarter(subscription);
+
+            SubscriptionPlan starterPlan = getActivePlan(STARTER_PLAN_CODE);
+            subscription.setPlanId(starterPlan.getId());
+
+            Subscription saved = subscriptions.save(subscription);
+
+            return SubscriptionResponse.from(
+                    saved,
+                    SubscriptionPlanResponse.from(starterPlan)
+            );
+        }
+
+        // Access continues until the end of the paid billing period.
+        subscription.setCancelAtPeriodEnd(true);
+
+        Subscription saved = subscriptions.save(subscription);
+
+        return SubscriptionResponse.from(
+                saved,
+                SubscriptionPlanResponse.from(currentPlan)
+        );
+    }
+
+    /**
+     * Loads a restaurant subscription and reconciles lifecycle transitions.
+     *
+     * Expired trials and paid subscriptions with scheduled cancellations
+     * are moved back to Starter when their respective end dates are reached.
+     */
+    private Subscription getSubscription(UUID restaurantId) {
+        Subscription subscription = subscriptions.findByRestaurantIdForUpdate(restaurantId)
+                .orElseThrow(() -> new ApiException(
+                        HttpStatus.NOT_FOUND,
+                        "No subscription was found for this restaurant"
+                ));
+
+        reconcileLifecycle(subscription);
+
+        return subscription;
+    }
+
+    private void reconcileLifecycle(Subscription subscription) {
+        if (subscription.isGrandfathered()) {
+            return;
+        }
+
+        Instant now = Instant.now();
+
+        boolean trialExpired =
+                subscription.getStatus() == SubscriptionStatus.TRIALING
+                && subscription.getTrialEndsAt() != null
+                && !subscription.getTrialEndsAt().isAfter(now);
+
+        boolean paidCancellationDue =
+                subscription.getStatus() == SubscriptionStatus.ACTIVE
+                && subscription.isCancelAtPeriodEnd()
+                && subscription.getCurrentPeriodEnd() != null
+                && !subscription.getCurrentPeriodEnd().isAfter(now);
+
+        if (!trialExpired && !paidCancellationDue) {
+            return;
+        }
+
+        moveToStarter(subscription);
+        subscriptions.save(subscription);
+    }
+
+    /**
+     * Changes the subscription back to Starter without resetting trial
+     * eligibility. trialStartedAt is deliberately preserved.
+     */
+    private void moveToStarter(Subscription subscription) {
+        SubscriptionPlan starterPlan = getActivePlan(STARTER_PLAN_CODE);
+
+        subscription.setPlanId(starterPlan.getId());
+        subscription.setStatus(SubscriptionStatus.ACTIVE);
+        subscription.setCancelAtPeriodEnd(false);
+        subscription.setCancelledAt(Instant.now());
+        subscription.setCurrentPeriodStart(null);
+        subscription.setCurrentPeriodEnd(null);
+    }
+
+    private SubscriptionPlan getPlan(Subscription subscription) {
+        return plans.findById(subscription.getPlanId())
+                .orElseThrow(() -> new ApiException(
+                        HttpStatus.INTERNAL_SERVER_ERROR,
+                        "The subscription plan could not be found"
+                ));
+    }
+
+    private SubscriptionPlan getActivePlan(String code) {
+        return plans.findByCodeAndActiveTrue(code)
+                .orElseThrow(() -> new ApiException(
+                        HttpStatus.INTERNAL_SERVER_ERROR,
+                        "The " + code + " subscription plan is not configured"
+                ));
     }
 }

@@ -11,6 +11,7 @@ import com.spiceroute.feedback.repository.DiningTableRepository;
 import com.spiceroute.feedback.repository.SubscriptionPlanRepository;
 import com.spiceroute.feedback.repository.SubscriptionRepository;
 import com.spiceroute.feedback.repository.UserRepository;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -71,7 +72,7 @@ class SubscriptionLimitServiceTest {
         plan.setMaxTables(maxTables);
         plan.setActive(true);
 
-        when(subscriptions.findByRestaurantId(restaurantId))
+        when(subscriptions.findByRestaurantIdForUpdate(restaurantId))
                 .thenReturn(Optional.of(subscription));
         when(plans.findById(planId))
                 .thenReturn(Optional.of(plan));
@@ -161,7 +162,7 @@ class SubscriptionLimitServiceTest {
         subscription.setPlanId(planId);
         subscription.setStatus(SubscriptionStatus.SUSPENDED);
 
-        when(subscriptions.findByRestaurantId(restaurantId))
+        when(subscriptions.findByRestaurantIdForUpdate(restaurantId))
                 .thenReturn(Optional.of(subscription));
 
         assertThrows(
@@ -188,7 +189,8 @@ class SubscriptionLimitServiceTest {
     @Test
     void starterCannotAddManagers() {
         SubscriptionPlan plan = configurePlan(
-                "Starter", 1, 10, SubscriptionStatus.ACTIVE);
+                "Starter", 1, 10, SubscriptionStatus.ACTIVE
+        );
         plan.setManagerAccounts(false);
 
         assertThrows(
@@ -202,7 +204,8 @@ class SubscriptionLimitServiceTest {
     @Test
     void growthAllowsUnlimitedManagers() {
         SubscriptionPlan plan = configurePlan(
-                "Growth", 5, null, SubscriptionStatus.ACTIVE);
+                "Growth", 5, null, SubscriptionStatus.ACTIVE
+        );
         plan.setManagerAccounts(true);
         plan.setMaxManagers(null);
 
@@ -216,13 +219,14 @@ class SubscriptionLimitServiceTest {
     @Test
     void managerLimitBlocksAdditionalManager() {
         SubscriptionPlan plan = configurePlan(
-                "Custom", 5, null, SubscriptionStatus.ACTIVE);
+                "Custom", 5, null, SubscriptionStatus.ACTIVE
+        );
         plan.setManagerAccounts(true);
         plan.setMaxManagers(2);
 
         when(users.countByRestaurantIdAndRoleAndActiveTrue(
-                restaurantId, Role.MANAGER))
-                .thenReturn(2L);
+                restaurantId, Role.MANAGER
+        )).thenReturn(2L);
 
         assertThrows(
                 ApiException.class,
@@ -233,13 +237,14 @@ class SubscriptionLimitServiceTest {
     @Test
     void inactiveManagersAreNotCountedTowardLimit() {
         SubscriptionPlan plan = configurePlan(
-                "Custom", 5, null, SubscriptionStatus.ACTIVE);
+                "Custom", 5, null, SubscriptionStatus.ACTIVE
+        );
         plan.setManagerAccounts(true);
         plan.setMaxManagers(2);
 
         when(users.countByRestaurantIdAndRoleAndActiveTrue(
-                restaurantId, Role.MANAGER))
-                .thenReturn(1L);
+                restaurantId, Role.MANAGER
+        )).thenReturn(1L);
 
         assertDoesNotThrow(
                 () -> service.requireCanAddManager(restaurantId)
@@ -249,7 +254,8 @@ class SubscriptionLimitServiceTest {
     @Test
     void inactivePlanCannotAddResources() {
         SubscriptionPlan plan = configurePlan(
-                "Growth", 5, null, SubscriptionStatus.ACTIVE);
+                "Growth", 5, null, SubscriptionStatus.ACTIVE
+        );
         plan.setActive(false);
 
         assertThrows(
@@ -263,7 +269,8 @@ class SubscriptionLimitServiceTest {
     @Test
     void starterCannotAccessAiSummaries() {
         SubscriptionPlan plan = configurePlan(
-                "Starter", 1, 10, SubscriptionStatus.ACTIVE);
+                "Starter", 1, 10, SubscriptionStatus.ACTIVE
+        );
         plan.setAiSummaries(false);
 
         assertThrows(
@@ -275,7 +282,8 @@ class SubscriptionLimitServiceTest {
     @Test
     void growthCanAccessAiSummaries() {
         SubscriptionPlan plan = configurePlan(
-                "Growth", 5, null, SubscriptionStatus.ACTIVE);
+                "Growth", 5, null, SubscriptionStatus.ACTIVE
+        );
         plan.setAiSummaries(true);
 
         assertDoesNotThrow(
@@ -286,7 +294,8 @@ class SubscriptionLimitServiceTest {
     @Test
     void legacyCanAccessAiSummaries() {
         SubscriptionPlan plan = configurePlan(
-                "Legacy", null, null, SubscriptionStatus.ACTIVE);
+                "Legacy", null, null, SubscriptionStatus.ACTIVE
+        );
         plan.setAiSummaries(true);
 
         assertDoesNotThrow(
@@ -301,7 +310,7 @@ class SubscriptionLimitServiceTest {
         subscription.setPlanId(planId);
         subscription.setStatus(SubscriptionStatus.SUSPENDED);
 
-        when(subscriptions.findByRestaurantId(restaurantId))
+        when(subscriptions.findByRestaurantIdForUpdate(restaurantId))
                 .thenReturn(Optional.of(subscription));
 
         assertThrows(

@@ -1,3 +1,4 @@
+
 package com.spiceroute.feedback.subscription;
 
 import com.spiceroute.feedback.common.ApiException;
@@ -10,6 +11,8 @@ import com.spiceroute.feedback.repository.SubscriptionRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -30,13 +33,42 @@ class SubscriptionServiceTest {
         service = new SubscriptionService(plans, subscriptions);
     }
 
+    private SubscriptionPlan mockPlan(
+            UUID id,
+            String code,
+            int trialDays
+    ) {
+        SubscriptionPlan plan = mock(SubscriptionPlan.class);
+
+        when(plan.getId()).thenReturn(id);
+        when(plan.getCode()).thenReturn(code);
+        when(plan.getName()).thenReturn(code);
+        when(plan.getTrialDays()).thenReturn(trialDays);
+        when(plan.isActive()).thenReturn(true);
+
+        return plan;
+    }
+
+    private Subscription subscription(
+            UUID restaurantId,
+            UUID planId,
+            SubscriptionStatus status
+    ) {
+        Subscription subscription = new Subscription();
+        subscription.setRestaurantId(restaurantId);
+        subscription.setPlanId(planId);
+        subscription.setStatus(status);
+        subscription.setGrandfathered(false);
+        return subscription;
+    }
+
     @Test
     void createsActiveNonGrandfatheredStarterSubscription() {
         UUID restaurantId = UUID.randomUUID();
         UUID planId = UUID.randomUUID();
 
-        SubscriptionPlan starter = mock(SubscriptionPlan.class);
-        when(starter.getId()).thenReturn(planId);
+        SubscriptionPlan starter = mockPlan(planId, "STARTER", 0);
+
         when(subscriptions.existsByRestaurantId(restaurantId))
                 .thenReturn(false);
         when(plans.findByCodeAndActiveTrue("STARTER"))
@@ -59,9 +91,11 @@ class SubscriptionServiceTest {
     void returnsExistingSubscriptionInsteadOfCreatingDuplicate() {
         UUID restaurantId = UUID.randomUUID();
 
-        Subscription existing = new Subscription();
-        existing.setRestaurantId(restaurantId);
-        existing.setStatus(SubscriptionStatus.ACTIVE);
+        Subscription existing = subscription(
+                restaurantId,
+                UUID.randomUUID(),
+                SubscriptionStatus.ACTIVE
+        );
 
         when(subscriptions.existsByRestaurantId(restaurantId))
                 .thenReturn(true);
@@ -90,6 +124,286 @@ class SubscriptionServiceTest {
                 () -> service.createStarterSubscription(restaurantId)
         );
 
+        verify(subscriptions, never()).save(any());
+    }
+
+    @Test
+    void returnsOnlyPublicActivePlans() {
+        SubscriptionPlan starter =
+                mockPlan(UUID.randomUUID(), "STARTER", 0);
+        SubscriptionPlan growth =
+                mockPlan(UUID.randomUUID(), "GROWTH", 14);
+
+        when(plans.findByPublicPlanTrueAndActiveTrueOrderByMonthlyPriceBdtAsc())
+                .thenReturn(List.of(starter, growth));
+
+        List<SubscriptionPlanResponse> result = service.getPublicPlans();
+
+        assertEquals(2, result.size());
+        assertEquals("STARTER", result.get(0).code());
+        assertEquals("GROWTH", result.get(1).code());
+    }
+
+    @Test
+    void startsGrowthTrialForEligibleStarterSubscription() {
+        UUID restaurantId = UUID.randomUUID();
+        UUID starterId = UUID.randomUUID();
+        UUID growthId = UUID.randomUUID();
+
+        Subscription existing = subscription(
+                restaurantId,
+                starterId,
+                SubscriptionStatus.ACTIVE
+        );
+
+        SubscriptionPlan starter =
+                mockPlan(starterId, "STARTER", 0);
+        SubscriptionPlan growth =
+                mockPlan(growthId, "GROWTH", 14);
+
+        when(subscriptions.findByRestaurantIdForUpdate(restaurantId))
+                .thenReturn(Optional.of(existing));
+        when(plans.findById(starterId))
+                .thenReturn(Optional.of(starter));
+        when(plans.findByCodeAndActiveTrue("GROWTH"))
+                .thenReturn(Optional.of(growth));
+        when(subscriptions.save(any(Subscription.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        SubscriptionResponse result =
+                service.startGrowthTrial(restaurantId);
+
+        assertEquals(SubscriptionStatus.TRIALING, result.status());
+        assertEquals(growthId, existing.getPlanId());
+        assertNotNull(result.trialStartedAt());
+        assertNotNull(result.trialEndsAt());
+        assertTrue(result.trialEndsAt().isAfter(result.trialStartedAt()));
+        assertEquals("GROWTH", result.plan().code());
+
+        verify(subscriptions).save(existing);
+    }
+
+    @Test
+    void preventsStartingGrowthTrialMoreThanOnce() {
+        UUID restaurantId = UUID.randomUUID();
+        UUID starterId = UUID.randomUUID();
+
+        Subscription existing = subscription(
+                restaurantId,
+                starterId,
+                SubscriptionStatus.ACTIVE
+        );
+        existing.setTrialStartedAt(Instant.now().minusSeconds(86400));
+
+        SubscriptionPlan starter =
+                mockPlan(starterId, "STARTER", 0);
+
+        when(subscriptions.findByRestaurantIdForUpdate(restaurantId))
+                .thenReturn(Optional.of(existing));
+        when(plans.findById(starterId))
+                .thenReturn(Optional.of(starter));
+
+        assertThrows(
+                ApiException.class,
+                () -> service.startGrowthTrial(restaurantId)
+        );
+
+        verify(subscriptions, never()).save(any());
+    }
+
+    @Test
+    void grandfatheredSubscriptionCannotStartGrowthTrial() {
+        UUID restaurantId = UUID.randomUUID();
+
+        Subscription existing = subscription(
+                restaurantId,
+                UUID.randomUUID(),
+                SubscriptionStatus.ACTIVE
+        );
+        existing.setGrandfathered(true);
+
+        when(subscriptions.findByRestaurantIdForUpdate(restaurantId))
+                .thenReturn(Optional.of(existing));
+
+        assertThrows(
+                ApiException.class,
+                () -> service.startGrowthTrial(restaurantId)
+        );
+
+        verifyNoInteractions(plans);
+        verify(subscriptions, never()).save(any());
+    }
+
+    @Test
+    void expiredTrialAutomaticallyReturnsToStarter() {
+        UUID restaurantId = UUID.randomUUID();
+        UUID growthId = UUID.randomUUID();
+        UUID starterId = UUID.randomUUID();
+
+        Subscription existing = subscription(
+                restaurantId,
+                growthId,
+                SubscriptionStatus.TRIALING
+        );
+        Instant trialStarted = Instant.now().minusSeconds(20L * 86400);
+        existing.setTrialStartedAt(trialStarted);
+        existing.setTrialEndsAt(Instant.now().minusSeconds(60));
+
+        SubscriptionPlan starter =
+                mockPlan(starterId, "STARTER", 0);
+
+        when(subscriptions.findByRestaurantIdForUpdate(restaurantId))
+                .thenReturn(Optional.of(existing));
+        when(plans.findByCodeAndActiveTrue("STARTER"))
+                .thenReturn(Optional.of(starter));
+        when(plans.findById(starterId))
+                .thenReturn(Optional.of(starter));
+        when(subscriptions.save(any(Subscription.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        SubscriptionResponse result =
+                service.getCurrentSubscription(restaurantId);
+
+        assertEquals(SubscriptionStatus.ACTIVE, result.status());
+        assertEquals(starterId, existing.getPlanId());
+        assertEquals("STARTER", result.plan().code());
+        assertEquals(trialStarted, result.trialStartedAt());
+        assertFalse(result.cancelAtPeriodEnd());
+
+        verify(subscriptions).save(existing);
+    }
+
+    @Test
+    void cancellingGrowthTrialImmediatelyReturnsToStarter() {
+        UUID restaurantId = UUID.randomUUID();
+        UUID growthId = UUID.randomUUID();
+        UUID starterId = UUID.randomUUID();
+
+        Subscription existing = subscription(
+                restaurantId,
+                growthId,
+                SubscriptionStatus.TRIALING
+        );
+        existing.setTrialStartedAt(Instant.now());
+        existing.setTrialEndsAt(Instant.now().plusSeconds(86400));
+
+        SubscriptionPlan growth =
+                mockPlan(growthId, "GROWTH", 14);
+        SubscriptionPlan starter =
+                mockPlan(starterId, "STARTER", 0);
+
+        when(subscriptions.findByRestaurantIdForUpdate(restaurantId))
+                .thenReturn(Optional.of(existing));
+        when(plans.findById(growthId))
+                .thenReturn(Optional.of(growth));
+        when(plans.findByCodeAndActiveTrue("STARTER"))
+                .thenReturn(Optional.of(starter));
+        when(subscriptions.save(any(Subscription.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        SubscriptionResponse result =
+                service.cancelSubscription(restaurantId);
+
+        assertEquals(SubscriptionStatus.ACTIVE, result.status());
+        assertEquals(starterId, existing.getPlanId());
+        assertEquals("STARTER", result.plan().code());
+        assertNotNull(result.cancelledAt());
+        assertFalse(result.cancelAtPeriodEnd());
+        assertNotNull(result.trialStartedAt());
+    }
+
+    @Test
+    void paidCancellationIsScheduledAtBillingPeriodEnd() {
+        UUID restaurantId = UUID.randomUUID();
+        UUID growthId = UUID.randomUUID();
+
+        Subscription existing = subscription(
+                restaurantId,
+                growthId,
+                SubscriptionStatus.ACTIVE
+        );
+        Instant periodEnd = Instant.now().plusSeconds(86400);
+        existing.setCurrentPeriodEnd(periodEnd);
+
+        SubscriptionPlan growth =
+                mockPlan(growthId, "GROWTH", 14);
+
+        when(subscriptions.findByRestaurantIdForUpdate(restaurantId))
+                .thenReturn(Optional.of(existing));
+        when(plans.findById(growthId))
+                .thenReturn(Optional.of(growth));
+        when(subscriptions.save(any(Subscription.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        SubscriptionResponse result =
+                service.cancelSubscription(restaurantId);
+
+        assertEquals(SubscriptionStatus.ACTIVE, result.status());
+        assertTrue(result.cancelAtPeriodEnd());
+        assertEquals(periodEnd, result.currentPeriodEnd());
+        assertEquals(growthId, existing.getPlanId());
+
+        verify(subscriptions).save(existing);
+    }
+
+    @Test
+    void paidCancellationDueAtPeriodEndReturnsToStarter() {
+        UUID restaurantId = UUID.randomUUID();
+        UUID growthId = UUID.randomUUID();
+        UUID starterId = UUID.randomUUID();
+
+        Subscription existing = subscription(
+                restaurantId,
+                growthId,
+                SubscriptionStatus.ACTIVE
+        );
+        existing.setCurrentPeriodEnd(Instant.now().minusSeconds(60));
+        existing.setCancelAtPeriodEnd(true);
+
+        SubscriptionPlan starter =
+                mockPlan(starterId, "STARTER", 0);
+
+        when(subscriptions.findByRestaurantIdForUpdate(restaurantId))
+                .thenReturn(Optional.of(existing));
+        when(plans.findByCodeAndActiveTrue("STARTER"))
+                .thenReturn(Optional.of(starter));
+        when(plans.findById(starterId))
+                .thenReturn(Optional.of(starter));
+        when(subscriptions.save(any(Subscription.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        SubscriptionResponse result =
+                service.getCurrentSubscription(restaurantId);
+
+        assertEquals(SubscriptionStatus.ACTIVE, result.status());
+        assertEquals(starterId, existing.getPlanId());
+        assertEquals("STARTER", result.plan().code());
+        assertFalse(result.cancelAtPeriodEnd());
+        assertNull(result.currentPeriodEnd());
+
+        verify(subscriptions).save(existing);
+    }
+
+    @Test
+    void grandfatheredSubscriptionCannotBeCancelled() {
+        UUID restaurantId = UUID.randomUUID();
+
+        Subscription existing = subscription(
+                restaurantId,
+                UUID.randomUUID(),
+                SubscriptionStatus.ACTIVE
+        );
+        existing.setGrandfathered(true);
+
+        when(subscriptions.findByRestaurantIdForUpdate(restaurantId))
+                .thenReturn(Optional.of(existing));
+
+        assertThrows(
+                ApiException.class,
+                () -> service.cancelSubscription(restaurantId)
+        );
+
+        verifyNoInteractions(plans);
         verify(subscriptions, never()).save(any());
     }
 }

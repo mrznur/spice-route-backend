@@ -550,4 +550,28 @@ class ManagerServiceTest {
 
         verify(managerBranches).deleteAllForUser(managerId);
     }
+    @Test
+     void reactivatingInactiveManagerChecksSubscriptionLimit() {
+     authenticate(Role.OWNER, ownerRestaurantId);
+
+     User manager = manager(ownerRestaurantId);
+     manager.setActive(false);
+
+     when(users.findByIdAndRestaurantIdAndRole(
+            managerId, ownerRestaurantId, Role.MANAGER))
+            .thenReturn(Optional.of(manager));
+
+     UpdateManagerRequest request = new UpdateManagerRequest(
+            "Reactivated Manager",
+            true,
+            List.of()
+    );
+
+    service.update(managerId, request);
+
+    assertTrue(manager.isActive());
+
+    verify(subscriptionLimits)
+            .requireCanAddManager(ownerRestaurantId);
+  }
 }

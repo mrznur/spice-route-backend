@@ -153,6 +153,11 @@ public class ManagerService {
 
         manager.setName(req.name().trim());
 
+        // Reactivating a manager consumes an active manager slot.
+        if (Boolean.TRUE.equals(req.active()) && !manager.isActive()) {
+            subscriptionLimits.requireCanAddManager(restaurantId);
+        }
+
         if (req.active() != null) {
             manager.setActive(req.active());
         }

@@ -102,7 +102,15 @@ public class AdminService {
     /** Create a branch for a selected restaurant. */
     @Transactional
     public BranchResponse createBranch(UUID restaurantId, BranchRequest req) {
-        requireRestaurant(restaurantId);
+        Restaurant restaurant = requireRestaurant(restaurantId);
+
+        if (restaurant.getStatus() != RestaurantStatus.ACTIVE) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Cannot create a branch for a suspended restaurant"
+            );
+        }
+
         subscriptionLimits.requireCanAddBranch(restaurantId);
 
         Branch branch = new Branch();

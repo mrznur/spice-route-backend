@@ -1,10 +1,12 @@
 
 package com.spiceroute.feedback.subscription;
 
+import java.time.Instant;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.domain.Role;
@@ -19,6 +21,8 @@ import com.spiceroute.feedback.repository.UserRepository;
 
 @Service
 public class SubscriptionLimitService {
+
+    private static final String STARTER_PLAN_CODE = "STARTER";
 
     private final SubscriptionRepository subscriptions;
     private final SubscriptionPlanRepository plans;
@@ -40,6 +44,7 @@ public class SubscriptionLimitService {
         this.users = users;
     }
 
+    @Transactional
     public void requireCanAddBranch(UUID restaurantId) {
         SubscriptionPlan plan = requireActivePlan(restaurantId);
         Integer limit = plan.getMaxBranches();
@@ -59,6 +64,7 @@ public class SubscriptionLimitService {
         }
     }
 
+    @Transactional
     public void requireCanAddTables(UUID restaurantId, long additionalTables) {
         if (additionalTables <= 0) {
             return;
@@ -83,6 +89,7 @@ public class SubscriptionLimitService {
         }
     }
 
+    @Transactional
     public void requireCanAddManager(UUID restaurantId) {
         SubscriptionPlan plan = requireActivePlan(restaurantId);
 
@@ -113,6 +120,7 @@ public class SubscriptionLimitService {
         }
     }
 
+    @Transactional
     public void requireAiSummaries(UUID restaurantId) {
         SubscriptionPlan plan = requireActivePlan(restaurantId);
 
@@ -125,6 +133,7 @@ public class SubscriptionLimitService {
         }
     }
 
+    @Transactional
     public void requirePdfExports(UUID restaurantId) {
         SubscriptionPlan plan = requireActivePlan(restaurantId);
 
@@ -138,11 +147,13 @@ public class SubscriptionLimitService {
     }
 
     private SubscriptionPlan requireActivePlan(UUID restaurantId) {
-        Subscription subscription = subscriptions.findByRestaurantId(restaurantId)
+        Subscription subscription = subscriptions.findByRestaurantIdForUpdate(restaurantId)
                 .orElseThrow(() -> new ApiException(
                         HttpStatus.INTERNAL_SERVER_ERROR,
                         "No subscription is configured for this restaurant"
                 ));
+
+        reconcileLifecycle(subscription);
 
         if (subscription.getStatus() != SubscriptionStatus.ACTIVE
                 && subscription.getStatus() != SubscriptionStatus.TRIALING) {
@@ -166,5 +177,45 @@ public class SubscriptionLimitService {
         }
 
         return plan;
+    }
+
+    private void reconcileLifecycle(Subscription subscription) {
+        if (subscription.isGrandfathered()) {
+            return;
+        }
+
+        Instant now = Instant.now();
+
+        boolean trialExpired =
+                subscription.getStatus() == SubscriptionStatus.TRIALING
+                && subscription.getTrialEndsAt() != null
+                && !subscription.getTrialEndsAt().isAfter(now);
+
+        boolean paidCancellationDue =
+                subscription.getStatus() == SubscriptionStatus.ACTIVE
+                && subscription.isCancelAtPeriodEnd()
+                && subscription.getCurrentPeriodEnd() != null
+                && !subscription.getCurrentPeriodEnd().isAfter(now);
+
+        if (!trialExpired && !paidCancellationDue) {
+            return;
+        }
+
+        SubscriptionPlan starterPlan = plans.findByCodeAndActiveTrue(
+                        STARTER_PLAN_CODE)
+                .orElseThrow(() -> new ApiException(
+                        HttpStatus.INTERNAL_SERVER_ERROR,
+                        "The Starter subscription plan is not configured"
+                ));
+
+        subscription.setPlanId(starterPlan.getId());
+        subscription.setStatus(SubscriptionStatus.ACTIVE);
+        subscription.setCancelAtPeriodEnd(false);
+        subscription.setCancelledAt(now);
+        subscription.setCurrentPeriodStart(null);
+        subscription.setCurrentPeriodEnd(null);
+
+        // Preserve trialStartedAt so the restaurant cannot reuse its trial.
+        subscriptions.save(subscription);
     }
 }
