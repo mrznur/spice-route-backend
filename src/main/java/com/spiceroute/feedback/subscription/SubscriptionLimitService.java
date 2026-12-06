@@ -1,3 +1,4 @@
+
 package com.spiceroute.feedback.subscription;
 
 import java.util.UUID;
@@ -6,6 +7,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 import com.spiceroute.feedback.common.ApiException;
+import com.spiceroute.feedback.domain.Role;
 import com.spiceroute.feedback.domain.Subscription;
 import com.spiceroute.feedback.domain.SubscriptionPlan;
 import com.spiceroute.feedback.domain.SubscriptionStatus;
@@ -13,6 +15,7 @@ import com.spiceroute.feedback.repository.BranchRepository;
 import com.spiceroute.feedback.repository.DiningTableRepository;
 import com.spiceroute.feedback.repository.SubscriptionPlanRepository;
 import com.spiceroute.feedback.repository.SubscriptionRepository;
+import com.spiceroute.feedback.repository.UserRepository;
 
 @Service
 public class SubscriptionLimitService {
@@ -21,17 +24,20 @@ public class SubscriptionLimitService {
     private final SubscriptionPlanRepository plans;
     private final BranchRepository branches;
     private final DiningTableRepository tables;
+    private final UserRepository users;
 
     public SubscriptionLimitService(
             SubscriptionRepository subscriptions,
             SubscriptionPlanRepository plans,
             BranchRepository branches,
-            DiningTableRepository tables
+            DiningTableRepository tables,
+            UserRepository users
     ) {
         this.subscriptions = subscriptions;
         this.plans = plans;
         this.branches = branches;
         this.tables = tables;
+        this.users = users;
     }
 
     public void requireCanAddBranch(UUID restaurantId) {
@@ -77,6 +83,60 @@ public class SubscriptionLimitService {
         }
     }
 
+    public void requireCanAddManager(UUID restaurantId) {
+        SubscriptionPlan plan = requireActivePlan(restaurantId);
+
+        if (!plan.isManagerAccounts()) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Manager accounts are not included in your "
+                            + plan.getName() + " plan. Upgrade your plan to add managers."
+            );
+        }
+
+        Integer limit = plan.getMaxManagers();
+
+        if (limit == null) {
+            return;
+        }
+
+        long current = users.countByRestaurantIdAndRoleAndActiveTrue(
+                restaurantId, Role.MANAGER);
+
+        if (current + 1 > limit) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Your " + plan.getName() + " plan allows a maximum of "
+                            + limit + " active manager(s). You currently have "
+                            + current + ". Upgrade your plan to add more."
+            );
+        }
+    }
+
+    public void requireAiSummaries(UUID restaurantId) {
+        SubscriptionPlan plan = requireActivePlan(restaurantId);
+
+        if (!plan.isAiSummaries()) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "AI summaries are not included in your "
+                            + plan.getName() + " plan. Upgrade your plan to access AI summaries."
+            );
+        }
+    }
+
+    public void requirePdfExports(UUID restaurantId) {
+        SubscriptionPlan plan = requireActivePlan(restaurantId);
+
+        if (!plan.isPdfExports()) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "PDF exports are not included in your "
+                            + plan.getName() + " plan. Upgrade your plan to access PDF exports."
+            );
+        }
+    }
+
     private SubscriptionPlan requireActivePlan(UUID restaurantId) {
         Subscription subscription = subscriptions.findByRestaurantId(restaurantId)
                 .orElseThrow(() -> new ApiException(
@@ -92,10 +152,19 @@ public class SubscriptionLimitService {
             );
         }
 
-        return plans.findById(subscription.getPlanId())
+        SubscriptionPlan plan = plans.findById(subscription.getPlanId())
                 .orElseThrow(() -> new ApiException(
                         HttpStatus.INTERNAL_SERVER_ERROR,
                         "The subscription plan could not be found"
                 ));
+
+        if (!plan.isActive()) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Your subscription plan is no longer active. Please contact support."
+            );
+        }
+
+        return plan;
     }
 }

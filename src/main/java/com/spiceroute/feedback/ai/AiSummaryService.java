@@ -13,6 +13,7 @@ import com.spiceroute.feedback.repository.BranchRepository;
 import com.spiceroute.feedback.repository.FeedbackSpecs;
 import com.spiceroute.feedback.repository.FeedbackRepository;
 import com.spiceroute.feedback.security.CurrentUser;
+import com.spiceroute.feedback.subscription.SubscriptionLimitService;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -49,6 +50,7 @@ public class AiSummaryService {
     private final BranchRepository branches;
     private final GeminiClient gemini;
     private final AiSummaryTransactionService transactionService;
+    private final SubscriptionLimitService subscriptionLimits;
     private final ZoneId zone;
 
     private final ObjectMapper mapper = new ObjectMapper();
@@ -60,6 +62,7 @@ public class AiSummaryService {
             BranchRepository branches,
             GeminiClient gemini,
             AiSummaryTransactionService transactionService,
+            SubscriptionLimitService subscriptionLimits,
             @Value("${app.timezone:Asia/Dhaka}") String timezone
     ) {
         this.feedbacks = feedbacks;
@@ -68,6 +71,7 @@ public class AiSummaryService {
         this.branches = branches;
         this.gemini = gemini;
         this.transactionService = transactionService;
+        this.subscriptionLimits = subscriptionLimits;
         this.zone = ZoneId.of(timezone);
     }
 
@@ -102,6 +106,9 @@ public class AiSummaryService {
                         HttpStatus.NOT_FOUND,
                         "Branch not found"
                 ));
+
+        // Ensure the restaurant's subscription includes AI summaries.
+        subscriptionLimits.requireAiSummaries(restaurantId);
 
         // Validate date range.
         if (req.dateFrom().isAfter(req.dateTo())) {

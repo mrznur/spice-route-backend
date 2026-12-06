@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -29,6 +30,7 @@ import com.spiceroute.feedback.repository.AiSummaryRepository;
 import com.spiceroute.feedback.repository.BranchRepository;
 import com.spiceroute.feedback.repository.FeedbackRepository;
 import com.spiceroute.feedback.security.AuthPrincipal;
+import com.spiceroute.feedback.subscription.SubscriptionLimitService;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -67,9 +69,55 @@ class AiSummaryQuotaTest {
     @MockitoBean
     private GeminiClient gemini;
 
+    @MockitoBean
+    private SubscriptionLimitService subscriptionLimits;
+
     @AfterEach
     void clearSecurityContext() {
         SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void rejectsRequestWhenSubscriptionDoesNotIncludeAiSummaries() {
+        UUID restaurantId = UUID.randomUUID();
+        UUID branchId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+
+        authenticateOwner(userId, restaurantId);
+        mockBranch(restaurantId, branchId);
+
+        doThrow(new ApiException(
+        HttpStatus.CONFLICT,
+        "AI summaries are not included in your Starter plan."
+        )).when(subscriptionLimits).requireAiSummaries(restaurantId);
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> aiSummaryService.summarise(request(branchId))
+        );
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatus());
+
+        verify(subscriptionLimits).requireAiSummaries(restaurantId);
+        verify(feedbacks, never()).findAll(
+                org.mockito.ArgumentMatchers
+                        .<org.springframework.data.jpa.domain.Specification<Feedback>>any()
+        );
+        verify(summaries, never())
+                .findByRestaurantIdAndBranchIdAndDateFromAndDateToAndInputHash(
+                        any(UUID.class),
+                        any(UUID.class),
+                        any(LocalDate.class),
+                        any(LocalDate.class),
+                        anyString()
+                );
+        verify(transactionService, never()).reserveQuota(
+                any(UUID.class),
+                any(UUID.class),
+                any(LocalDate.class),
+                any(LocalDate.class),
+                anyString()
+        );
+        verify(gemini, never()).generate(anyString());
     }
 
     @Test
@@ -168,6 +216,8 @@ class AiSummaryQuotaTest {
                 aiSummaryService.summarise(request(branchId));
 
         assertFalse(response.cached());
+
+        verify(subscriptionLimits).requireAiSummaries(restaurantId);
 
         verify(transactionService).reserveQuota(
                 eq(restaurantId),
@@ -463,24 +513,25 @@ class AiSummaryQuotaTest {
         feedback.setComment(comment);
         return feedback;
     }
+
     @Test
-void usesDhakaLocalDateBoundariesForFeedbackSelection() {
-    LocalDate date = LocalDate.of(2026, 12, 5);
+    void usesDhakaLocalDateBoundariesForFeedbackSelection() {
+        LocalDate date = LocalDate.of(2026, 12, 5);
 
-    AiSummaryService.DateBounds bounds = AiSummaryService.dateBounds(
-            date,
-            date,
-            ZoneId.of("Asia/Dhaka")
-    );
+        AiSummaryService.DateBounds bounds = AiSummaryService.dateBounds(
+                date,
+                date,
+                ZoneId.of("Asia/Dhaka")
+        );
 
-    assertEquals(
-            Instant.parse("2026-12-04T18:00:00Z"),
-            bounds.from()
-    );
+        assertEquals(
+                Instant.parse("2026-12-04T18:00:00Z"),
+                bounds.from()
+        );
 
-    assertEquals(
-            Instant.parse("2026-12-05T18:00:00Z"),
-            bounds.toExclusive()
-    );
-}
+        assertEquals(
+                Instant.parse("2026-12-05T18:00:00Z"),
+                bounds.toExclusive()
+        );
+    }
 }

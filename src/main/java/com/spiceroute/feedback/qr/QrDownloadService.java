@@ -11,6 +11,8 @@ import com.spiceroute.feedback.repository.DiningTableRepository;
 import com.spiceroute.feedback.repository.RestaurantRepository;
 import com.spiceroute.feedback.security.AuthPrincipal;
 import com.spiceroute.feedback.security.CurrentUser;
+import com.spiceroute.feedback.subscription.SubscriptionLimitService;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,13 +34,20 @@ public class QrDownloadService {
     private final RestaurantRepository restaurants;
     private final BranchService branchService;
     private final QrService qr;
+    private final SubscriptionLimitService subscriptionLimits;
 
-    public QrDownloadService(DiningTableRepository tables, RestaurantRepository restaurants,
-                             BranchService branchService, QrService qr) {
+    public QrDownloadService(
+            DiningTableRepository tables,
+            RestaurantRepository restaurants,
+            BranchService branchService,
+            QrService qr,
+            SubscriptionLimitService subscriptionLimits
+    ) {
         this.tables = tables;
         this.restaurants = restaurants;
         this.branchService = branchService;
         this.qr = qr;
+        this.subscriptionLimits = subscriptionLimits;
     }
 
     @Transactional(readOnly = true)
@@ -67,6 +76,8 @@ public class QrDownloadService {
     @Transactional(readOnly = true)
     public Download branchPdf(UUID branchId) {
         Branch branch = branchService.requireAccessible(branchId);
+
+        subscriptionLimits.requirePdfExports(branch.getRestaurantId());
 
         Restaurant restaurant = restaurants.findById(branch.getRestaurantId())
                 .orElseThrow(() -> new ApiException(

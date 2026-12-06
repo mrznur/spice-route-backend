@@ -15,6 +15,8 @@ import com.spiceroute.feedback.repository.RestaurantRepository;
 import com.spiceroute.feedback.repository.UserRepository;
 import com.spiceroute.feedback.security.AuthPrincipal;
 import com.spiceroute.feedback.security.CurrentUser;
+import com.spiceroute.feedback.subscription.SubscriptionLimitService;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -37,6 +39,7 @@ public class ManagerService {
     private final RefreshTokenRepository refreshTokenRepo;
     private final RestaurantRepository restaurants;
     private final PasswordEncoder encoder;
+    private final SubscriptionLimitService subscriptionLimits;
 
     public ManagerService(
             UserRepository users,
@@ -44,7 +47,8 @@ public class ManagerService {
             ManagerBranchRepository managerBranches,
             RefreshTokenRepository refreshTokenRepo,
             RestaurantRepository restaurants,
-            PasswordEncoder encoder) {
+            PasswordEncoder encoder,
+            SubscriptionLimitService subscriptionLimits) {
 
         this.users = users;
         this.branches = branches;
@@ -52,6 +56,7 @@ public class ManagerService {
         this.refreshTokenRepo = refreshTokenRepo;
         this.restaurants = restaurants;
         this.encoder = encoder;
+        this.subscriptionLimits = subscriptionLimits;
     }
 
     @Transactional(readOnly = true)
@@ -110,6 +115,9 @@ public class ManagerService {
     public ManagerResponse create(CreateManagerRequest req) {
         AuthPrincipal principal = CurrentUser.get();
         UUID restaurantId = restaurantIdForCreate(principal, req);
+
+        subscriptionLimits.requireCanAddManager(restaurantId);
+
         String email = req.email().trim().toLowerCase(Locale.ROOT);
 
         if (users.existsByEmail(email)) {

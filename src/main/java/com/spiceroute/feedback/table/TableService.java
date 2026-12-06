@@ -9,6 +9,7 @@ import com.spiceroute.feedback.domain.Role;
 import com.spiceroute.feedback.repository.DiningTableRepository;
 import com.spiceroute.feedback.security.AuthPrincipal;
 import com.spiceroute.feedback.security.CurrentUser;
+import com.spiceroute.feedback.subscription.SubscriptionLimitService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,10 +34,16 @@ public class TableService {
 
     private final DiningTableRepository tables;
     private final BranchService branchService;
+    private final SubscriptionLimitService subscriptionLimits;
 
-    public TableService(DiningTableRepository tables, BranchService branchService) {
+    public TableService(
+            DiningTableRepository tables,
+            BranchService branchService,
+            SubscriptionLimitService subscriptionLimits
+    ) {
         this.tables = tables;
         this.branchService = branchService;
+        this.subscriptionLimits = subscriptionLimits;
     }
 
     @Transactional(readOnly = true)
@@ -61,6 +68,8 @@ public class TableService {
                     HttpStatus.CONFLICT,
                     "A table with this label already exists in the branch");
         }
+
+        subscriptionLimits.requireCanAddTables(branch.getRestaurantId(), 1);
 
         return TableResponse.from(tables.save(newTable(branch, label)));
     }
@@ -91,6 +100,11 @@ public class TableService {
             }
         }
 
+        if (!toCreate.isEmpty()) {
+            subscriptionLimits.requireCanAddTables(
+                    branch.getRestaurantId(), toCreate.size());
+        }
+
         List<TableResponse> created = tables.saveAll(toCreate)
                 .stream()
                 .sorted(ORDER)
@@ -110,6 +124,10 @@ public class TableService {
             throw new ApiException(
                     HttpStatus.CONFLICT,
                     "A table with this label already exists in the branch");
+        }
+
+        if (Boolean.TRUE.equals(req.active()) && !table.isActive()) {
+            subscriptionLimits.requireCanAddTables(table.getRestaurantId(), 1);
         }
 
         table.setLabel(label);

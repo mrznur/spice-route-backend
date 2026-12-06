@@ -15,6 +15,8 @@ import com.spiceroute.feedback.repository.RestaurantRepository;
 import com.spiceroute.feedback.repository.UserRepository;
 import com.spiceroute.feedback.security.AuthPrincipal;
 import com.spiceroute.feedback.security.CurrentUser;
+import com.spiceroute.feedback.subscription.SubscriptionLimitService;
+
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -29,8 +31,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -57,6 +59,9 @@ class ManagerServiceTest {
 
     @Mock
     private PasswordEncoder encoder;
+
+    @Mock
+    private SubscriptionLimitService subscriptionLimits;
 
     @InjectMocks
     private ManagerService service;
@@ -121,18 +126,20 @@ class ManagerServiceTest {
         branch.setActive(true);
         return branch;
     }
+
     private boolean allAssignmentsBelongTo(
             Iterable<ManagerBranch> assignments,
             UUID userId) {
 
         for (ManagerBranch assignment : assignments) {
             if (!userId.equals(assignment.getUserId())) {
-              return false;
-         }
-     }
+                return false;
+            }
+        }
 
-      return true;
+        return true;
     }
+
     @Test
     void superAdminCanListManagersAcrossRestaurants() {
         authenticate(Role.SUPER_ADMIN, null);
@@ -214,6 +221,9 @@ class ManagerServiceTest {
                         && otherRestaurantId.equals(user.getRestaurantId())
                         && "encoded-password".equals(user.getPasswordHash())
         ));
+
+        verify(subscriptionLimits)
+                .requireCanAddManager(otherRestaurantId);
     }
 
     @Test
@@ -286,15 +296,15 @@ class ManagerServiceTest {
         );
 
         verify(managerBranches).saveAll(argThat(assignments -> {
-    Set<UUID> assignedIds = new HashSet<>();
+            Set<UUID> assignedIds = new HashSet<>();
 
-    assignments.forEach(assignment ->
-            assignedIds.add(assignment.getBranchId()));
+            assignments.forEach(assignment ->
+                    assignedIds.add(assignment.getBranchId()));
 
-    return assignedIds.equals(Set.of(firstBranchId, secondBranchId))
-        && allAssignmentsBelongTo(assignments, managerId);
-    }));
-}
+            return assignedIds.equals(Set.of(firstBranchId, secondBranchId))
+                    && allAssignmentsBelongTo(assignments, managerId);
+        }));
+    }
 
     @Test
     void superAdminCannotCreateManagerForSuspendedRestaurant() {
@@ -458,7 +468,6 @@ class ManagerServiceTest {
     void updatingManagerReplacesOldBranchAssignments() {
         authenticate(Role.SUPER_ADMIN, null);
 
-        UUID oldBranchId = UUID.randomUUID();
         UUID newBranchId = UUID.randomUUID();
 
         User manager = manager(otherRestaurantId);
@@ -494,15 +503,14 @@ class ManagerServiceTest {
         verify(managerBranches).deleteAllForUser(managerId);
 
         verify(managerBranches).saveAll(argThat(assignments -> {
-           Set<UUID> assignedIds = new HashSet<>();
+            Set<UUID> assignedIds = new HashSet<>();
 
-           assignments.forEach(assignment ->
-                assignedIds.add(assignment.getBranchId()));
+            assignments.forEach(assignment ->
+                    assignedIds.add(assignment.getBranchId()));
 
-        return assignedIds.equals(Set.of(newBranchId))
-            && allAssignmentsBelongTo(assignments, managerId);
-           }
-        ));
+            return assignedIds.equals(Set.of(newBranchId))
+                    && allAssignmentsBelongTo(assignments, managerId);
+        }));
     }
 
     @Test

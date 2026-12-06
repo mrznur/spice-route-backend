@@ -26,4 +26,5 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     List<User> findAllByRoleOrderByNameAsc(Role role);
 
     Optional<User> findByIdAndRole(UUID id, Role role);
+    long countByRestaurantIdAndRoleAndActiveTrue(UUID restaurantId, Role role);
 }
