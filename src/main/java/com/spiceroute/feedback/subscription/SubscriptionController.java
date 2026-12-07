@@ -39,6 +39,13 @@ public class SubscriptionController {
         return service.startGrowthTrial(CurrentUser.restaurantId());
     }
 
+        @PostMapping("/resume")
+    @PreAuthorize("hasRole('OWNER')")
+    @ResponseStatus(HttpStatus.OK)
+    public SubscriptionResponse resume() {
+        return service.resumeSubscription(CurrentUser.restaurantId());
+    }
+    
     @PostMapping("/cancel")
     @PreAuthorize("hasRole('OWNER')")
     @ResponseStatus(HttpStatus.OK)

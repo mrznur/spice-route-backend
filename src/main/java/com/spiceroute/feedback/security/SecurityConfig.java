@@ -1,4 +1,3 @@
-
 package com.spiceroute.feedback.security;
 
 import com.spiceroute.feedback.repository.RestaurantRepository;
@@ -30,6 +29,13 @@ import java.util.List;
 @EnableMethodSecurity
 public class SecurityConfig {
 
+    private static final String[] PAYMENT_CALLBACKS = {
+            "/api/payments/ipn",
+            "/api/payments/success",
+            "/api/payments/fail",
+            "/api/payments/cancel"
+    };
+
     @Bean
     SecurityFilterChain filterChain(
             HttpSecurity http,
@@ -51,6 +57,7 @@ public class SecurityConfig {
 
         http
                 .csrf(csrf -> csrf
+                        .ignoringRequestMatchers(PAYMENT_CALLBACKS)
                         .csrfTokenRepository(csrfRepository)
                         .csrfTokenRequestHandler(
                                 new CsrfTokenRequestAttributeHandler()
@@ -63,6 +70,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/api/auth/**", "/api/public/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, PAYMENT_CALLBACKS).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/subscription/plans").permitAll()
                         .requestMatchers("/actuator/health").permitAll()
                         .requestMatchers(
@@ -113,7 +121,8 @@ public class SecurityConfig {
                 List.of(
                         "Authorization",
                         "Content-Type",
-                        "X-XSRF-TOKEN"
+                        "X-XSRF-TOKEN",
+                        "Idempotency-Key"
                 )
         );
 

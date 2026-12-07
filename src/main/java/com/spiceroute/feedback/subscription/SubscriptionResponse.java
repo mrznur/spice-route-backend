@@ -17,11 +17,13 @@ public record SubscriptionResponse(
         Instant currentPeriodEnd,
         boolean cancelAtPeriodEnd,
         Instant cancelledAt,
-        SubscriptionPlanResponse plan
+        SubscriptionPlanResponse plan,
+        SubscriptionUsageResponse usage
 ) {
     public static SubscriptionResponse from(
             Subscription subscription,
-            SubscriptionPlanResponse plan
+            SubscriptionPlanResponse plan,
+            SubscriptionUsageResponse usage
     ) {
         return new SubscriptionResponse(
                 subscription.getId(),
@@ -34,7 +36,8 @@ public record SubscriptionResponse(
                 subscription.getCurrentPeriodEnd(),
                 subscription.isCancelAtPeriodEnd(),
                 subscription.getCancelledAt(),
-                plan
+                plan,
+                usage
         );
     }
 }

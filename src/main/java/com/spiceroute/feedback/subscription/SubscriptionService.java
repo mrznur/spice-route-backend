@@ -14,6 +14,10 @@ import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.domain.Subscription;
 import com.spiceroute.feedback.domain.SubscriptionPlan;
 import com.spiceroute.feedback.domain.SubscriptionStatus;
+import com.spiceroute.feedback.domain.Role;
+import com.spiceroute.feedback.repository.BranchRepository;
+import com.spiceroute.feedback.repository.DiningTableRepository;
+import com.spiceroute.feedback.repository.UserRepository;
 import com.spiceroute.feedback.repository.SubscriptionPlanRepository;
 import com.spiceroute.feedback.repository.SubscriptionRepository;
 
@@ -25,13 +29,22 @@ public class SubscriptionService {
 
     private final SubscriptionPlanRepository plans;
     private final SubscriptionRepository subscriptions;
+    private final BranchRepository branches;
+    private final DiningTableRepository tables;
+    private final UserRepository users;
 
     public SubscriptionService(
             SubscriptionPlanRepository plans,
-            SubscriptionRepository subscriptions
+            SubscriptionRepository subscriptions,
+            BranchRepository branches,
+            DiningTableRepository tables,
+            UserRepository users
     ) {
         this.plans = plans;
         this.subscriptions = subscriptions;
+        this.branches = branches;
+        this.tables = tables;
+        this.users = users;
     }
 
     @Transactional
@@ -68,7 +81,7 @@ public class SubscriptionService {
         Subscription subscription = getSubscription(restaurantId);
         SubscriptionPlan plan = getPlan(subscription);
 
-        return SubscriptionResponse.from(
+        return toResponse(
                 subscription,
                 SubscriptionPlanResponse.from(plan)
         );
@@ -132,9 +145,63 @@ public class SubscriptionService {
 
         Subscription saved = subscriptions.save(subscription);
 
-        return SubscriptionResponse.from(
+        return toResponse(
                 saved,
                 SubscriptionPlanResponse.from(growthPlan)
+        );
+    }
+
+        @Transactional
+    public SubscriptionResponse resumeSubscription(UUID restaurantId) {
+        Subscription subscription = getSubscription(restaurantId);
+
+        if (subscription.isGrandfathered()) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Grandfathered subscriptions cannot be resumed through this endpoint"
+            );
+        }
+
+        if (subscription.getStatus() != SubscriptionStatus.ACTIVE) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Only active paid subscriptions can be resumed"
+            );
+        }
+
+        SubscriptionPlan currentPlan = getPlan(subscription);
+
+        if (STARTER_PLAN_CODE.equals(currentPlan.getCode())) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "The Starter plan does not have a scheduled cancellation"
+            );
+        }
+
+        if (!subscription.isCancelAtPeriodEnd()) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "This subscription does not have a scheduled cancellation"
+            );
+        }
+
+        Instant periodEnd = subscription.getCurrentPeriodEnd();
+
+        if (periodEnd == null || !periodEnd.isAfter(Instant.now())) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "The subscription billing period has already ended"
+            );
+        }
+
+        subscription.setCancelAtPeriodEnd(false);
+        subscription.setCancelledAt(null);
+
+        Subscription saved = subscriptions.save(subscription);
+
+        return toResponse(
+                saved,
+                SubscriptionPlanResponse.from(currentPlan)
         );
     }
 
@@ -171,7 +238,7 @@ public class SubscriptionService {
 
             Subscription saved = subscriptions.save(subscription);
 
-            return SubscriptionResponse.from(
+            return toResponse(
                     saved,
                     SubscriptionPlanResponse.from(starterPlan)
             );
@@ -192,7 +259,7 @@ public class SubscriptionService {
         }
 
         if (subscription.isCancelAtPeriodEnd()) {
-            return SubscriptionResponse.from(
+            return toResponse(
                     subscription,
                     SubscriptionPlanResponse.from(currentPlan)
             );
@@ -215,7 +282,7 @@ public class SubscriptionService {
 
             Subscription saved = subscriptions.save(subscription);
 
-            return SubscriptionResponse.from(
+            return toResponse(
                     saved,
                     SubscriptionPlanResponse.from(starterPlan)
             );
@@ -226,10 +293,28 @@ public class SubscriptionService {
 
         Subscription saved = subscriptions.save(subscription);
 
-        return SubscriptionResponse.from(
+        return toResponse(
                 saved,
                 SubscriptionPlanResponse.from(currentPlan)
         );
+    }
+
+    private SubscriptionResponse toResponse(
+            Subscription subscription,
+            SubscriptionPlanResponse plan
+    ) {
+        UUID restaurantId = subscription.getRestaurantId();
+
+        SubscriptionUsageResponse usage = new SubscriptionUsageResponse(
+                branches.countByRestaurantIdAndActiveTrue(restaurantId),
+                tables.countByRestaurantIdAndActiveTrue(restaurantId),
+                users.countByRestaurantIdAndRoleAndActiveTrue(
+                        restaurantId,
+                        Role.MANAGER
+                )
+        );
+
+        return SubscriptionResponse.from(subscription, plan, usage);
     }
 
     /**
