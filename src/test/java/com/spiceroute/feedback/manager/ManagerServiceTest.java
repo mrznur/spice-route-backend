@@ -24,6 +24,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -574,4 +575,61 @@ class ManagerServiceTest {
     verify(subscriptionLimits)
             .requireCanAddManager(ownerRestaurantId);
   }
+
+
+    @Test
+    void rejectedManagerCreationDoesNotSaveManager() {
+        authenticate(Role.OWNER, ownerRestaurantId);
+
+        doThrow(new ApiException(
+                HttpStatus.CONFLICT,
+                "Manager limit reached"
+        )).when(subscriptionLimits).requireCanAddManager(ownerRestaurantId);
+
+        CreateManagerRequest request = new CreateManagerRequest(
+                "Test Manager",
+                "manager@example.com",
+                "password123",
+                List.of(),
+                null
+        );
+
+        assertThrows(ApiException.class, () -> service.create(request));
+
+        verify(subscriptionLimits).requireCanAddManager(ownerRestaurantId);
+        verify(users, never()).save(any(User.class));
+        verifyNoInteractions(encoder);
+    }
+
+    @Test
+    void rejectedManagerReactivationKeepsManagerInactive() {
+        authenticate(Role.OWNER, ownerRestaurantId);
+
+        User manager = manager(ownerRestaurantId);
+        manager.setActive(false);
+
+        when(users.findByIdAndRestaurantIdAndRole(
+                managerId, ownerRestaurantId, Role.MANAGER))
+                .thenReturn(Optional.of(manager));
+
+        doThrow(new ApiException(
+                HttpStatus.CONFLICT,
+                "Manager limit reached"
+        )).when(subscriptionLimits).requireCanAddManager(ownerRestaurantId);
+
+        UpdateManagerRequest request = new UpdateManagerRequest(
+                "Reactivated Manager",
+                true,
+                List.of()
+        );
+
+        assertThrows(ApiException.class, () -> service.update(managerId, request));
+
+        assertFalse(manager.isActive());
+
+        verify(subscriptionLimits).requireCanAddManager(ownerRestaurantId);
+        verify(managerBranches, never()).deleteAllForUser(managerId);
+        verify(managerBranches, never()).saveAll(any());
+    }
+
 }

@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -248,5 +249,51 @@ class SubscriptionControllerSecurityTest {
                 .andExpect(status().isForbidden());
 
         verify(subscriptionService, never()).cancelSubscription(any());
+    }
+
+        @Test
+    void unauthenticatedUserCannotResumeSubscription() throws Exception {
+        mockMvc.perform(
+                        withCsrf(post("/api/subscription/resume"))
+                )
+                .andExpect(status().isUnauthorized());
+
+        verify(subscriptionService, never()).resumeSubscription(any());
+    }
+
+    @Test
+    void ownerCanResumeSubscription() throws Exception {
+        when(subscriptionService.resumeSubscription(restaurantId))
+                .thenReturn(null);
+
+        mockMvc.perform(
+                        withCsrf(post("/api/subscription/resume"))
+                                .cookie(accessCookie(Role.OWNER))
+                )
+                .andExpect(status().isOk());
+
+        verify(subscriptionService).resumeSubscription(restaurantId);
+    }
+
+    @Test
+    void managerCannotResumeSubscription() throws Exception {
+        mockMvc.perform(
+                        withCsrf(post("/api/subscription/resume"))
+                                .cookie(accessCookie(Role.MANAGER))
+                )
+                .andExpect(status().isForbidden());
+
+        verify(subscriptionService, never()).resumeSubscription(any());
+    }
+
+    @Test
+    void superAdminCannotResumeSubscription() throws Exception {
+        mockMvc.perform(
+                        withCsrf(post("/api/subscription/resume"))
+                                .cookie(accessCookie(Role.SUPER_ADMIN))
+                )
+                .andExpect(status().isForbidden());
+
+        verify(subscriptionService, never()).resumeSubscription(any());
     }
 }
