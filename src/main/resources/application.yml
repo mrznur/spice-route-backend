@@ -53,6 +53,12 @@ app:
   cookie:
     secure: false
     same-site: Strict
+  public-base-url: ${PUBLIC_BASE_URL:http://localhost:8080}
+  frontend-base-url: ${FRONTEND_BASE_URL:http://localhost:3000}
+  sslcommerz:
+    sandbox: ${SSLCOMMERZ_SANDBOX:true}
+    store-id: ${SSLCOMMERZ_STORE_ID:}
+    store-password: ${SSLCOMMERZ_STORE_PASSWORD:}
 logging:
   level:
     org.springframework.security: DEBUG
