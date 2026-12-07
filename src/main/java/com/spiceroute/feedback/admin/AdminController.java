@@ -18,9 +18,50 @@ import java.util.UUID;
 public class AdminController {
 
     private final AdminService service;
+    private final AdminPaymentReviewService paymentReviews;
 
-    public AdminController(AdminService service) {
+    public AdminController(
+            AdminService service,
+            AdminPaymentReviewService paymentReviews
+    ) {
         this.service = service;
+        this.paymentReviews = paymentReviews;
+    }
+
+
+    /** Paginated queue of payments awaiting super-admin review. */
+    @GetMapping("/payments/review")
+    public AdminPaymentReviewPageResponse paymentReviewQueue(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size
+    ) {
+        return paymentReviews.listReviewQueue(page, size);
+    }
+
+    /** View gateway evidence and audit details for a payment. */
+    @GetMapping("/payments/{paymentId}")
+    public AdminPaymentReviewResponse paymentDetails(
+            @PathVariable UUID paymentId
+    ) {
+        return paymentReviews.getPayment(paymentId);
+    }
+
+    /** Approve a verified payment and activate Growth when still eligible. */
+    @PostMapping("/payments/{paymentId}/approve")
+    public AdminPaymentReviewResponse approvePayment(
+            @PathVariable UUID paymentId,
+            @Valid @RequestBody AdminPaymentReviewDecisionRequest request
+    ) {
+        return paymentReviews.approve(paymentId, request);
+    }
+
+    /** Reject a payment held for manual review. No refund is initiated. */
+    @PostMapping("/payments/{paymentId}/reject")
+    public AdminPaymentReviewResponse rejectPayment(
+            @PathVariable UUID paymentId,
+            @Valid @RequestBody AdminPaymentReviewDecisionRequest request
+    ) {
+        return paymentReviews.reject(paymentId, request);
     }
 
     /** List all registered restaurants. */
