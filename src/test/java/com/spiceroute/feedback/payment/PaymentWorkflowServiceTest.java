@@ -483,6 +483,220 @@ class PaymentWorkflowServiceTest {
         );
     }
 
+
+    @Test
+    void adminApprovalActivatesGrowthAndRecordsAudit() {
+        Instant trialStarted = Instant.now().minusSeconds(3600);
+        subscription.setTrialStartedAt(trialStarted);
+
+        Payment reviewPayment = reviewRequiredPayment();
+        UUID paymentId = reviewPayment.getId();
+
+        when(payments.findByIdForUpdate(paymentId))
+                .thenReturn(Optional.of(reviewPayment));
+        when(subscriptions.findByRestaurantIdForUpdate(restaurantId))
+                .thenReturn(Optional.of(subscription));
+        when(plans.findById(growthPlanId))
+                .thenReturn(Optional.of(growthPlan));
+        when(plans.findById(starterPlanId))
+                .thenReturn(Optional.of(starterPlan));
+        when(payments.save(any(Payment.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(subscriptions.save(any(Subscription.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        Payment result = workflow.decideAdminReview(
+                paymentId,
+                true,
+                "Gateway risk reviewed and accepted.",
+                ownerId
+        );
+
+        assertSame(reviewPayment, result);
+        assertEquals(PaymentStatus.VALID, result.getStatus());
+        assertEquals(ownerId, result.getReviewedByUserId());
+        assertNotNull(result.getReviewedAt());
+        assertEquals("Gateway risk reviewed and accepted.", result.getReviewReason());
+
+        assertEquals(growthPlanId, subscription.getPlanId());
+        assertEquals(SubscriptionStatus.ACTIVE, subscription.getStatus());
+        assertNull(subscription.getTrialEndsAt());
+        assertEquals(trialStarted, subscription.getTrialStartedAt());
+        assertNotNull(subscription.getCurrentPeriodStart());
+        assertNotNull(subscription.getCurrentPeriodEnd());
+        assertTrue(subscription.getCurrentPeriodEnd().isAfter(
+                subscription.getCurrentPeriodStart()
+        ));
+
+        assertNotNull(result.getActivatedAt());
+        assertEquals(
+                subscription.getCurrentPeriodStart(),
+                result.getBillingPeriodStart()
+        );
+        assertEquals(
+                subscription.getCurrentPeriodEnd(),
+                result.getBillingPeriodEnd()
+        );
+
+        verify(payments).findByIdForUpdate(paymentId);
+        verify(subscriptions).findByRestaurantIdForUpdate(restaurantId);
+        verify(subscriptions).save(subscription);
+        verify(payments).save(reviewPayment);
+    }
+
+    @Test
+    void adminRejectionRecordsAuditWithoutChangingSubscription() {
+        Payment reviewPayment = reviewRequiredPayment();
+        UUID paymentId = reviewPayment.getId();
+
+        UUID originalPlanId = subscription.getPlanId();
+        SubscriptionStatus originalStatus = subscription.getStatus();
+
+        when(payments.findByIdForUpdate(paymentId))
+                .thenReturn(Optional.of(reviewPayment));
+        when(payments.save(any(Payment.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        Payment result = workflow.decideAdminReview(
+                paymentId,
+                false,
+                "Gateway risk could not be accepted.",
+                ownerId
+        );
+
+        assertEquals(PaymentStatus.REVIEW_REJECTED, result.getStatus());
+        assertEquals(ownerId, result.getReviewedByUserId());
+        assertNotNull(result.getReviewedAt());
+        assertEquals("Gateway risk could not be accepted.", result.getReviewReason());
+
+        assertEquals(originalPlanId, subscription.getPlanId());
+        assertEquals(originalStatus, subscription.getStatus());
+
+        verify(payments).findByIdForUpdate(paymentId);
+        verify(payments).save(reviewPayment);
+        verifyNoInteractions(subscriptions);
+        verifyNoInteractions(plans);
+    }
+
+    @Test
+    void adminApprovalRejectsIncompleteGatewayEvidence() {
+        Payment reviewPayment = reviewRequiredPayment();
+        reviewPayment.setSslcommerzValidationId(null);
+        UUID paymentId = reviewPayment.getId();
+
+        when(payments.findByIdForUpdate(paymentId))
+                .thenReturn(Optional.of(reviewPayment));
+
+        assertThrows(
+                ApiException.class,
+                () -> workflow.decideAdminReview(
+                        paymentId,
+                        true,
+                        "Reviewed.",
+                        ownerId
+                )
+        );
+
+        assertEquals(PaymentStatus.REVIEW_REQUIRED, reviewPayment.getStatus());
+        verify(payments, never()).save(any());
+        verifyNoInteractions(subscriptions);
+        verifyNoInteractions(plans);
+    }
+
+    @Test
+    void adminApprovalRejectsChangedSubscriptionSnapshot() {
+        Payment reviewPayment = reviewRequiredPayment();
+        UUID paymentId = reviewPayment.getId();
+
+        // The subscription changed from the Starter state recorded at checkout.
+        subscription.setPlanId(growthPlanId);
+        subscription.setStatus(SubscriptionStatus.TRIALING);
+
+        when(payments.findByIdForUpdate(paymentId))
+                .thenReturn(Optional.of(reviewPayment));
+        when(subscriptions.findByRestaurantIdForUpdate(restaurantId))
+                .thenReturn(Optional.of(subscription));
+        when(plans.findById(growthPlanId))
+                .thenReturn(Optional.of(growthPlan));
+
+        assertThrows(
+                ApiException.class,
+                () -> workflow.decideAdminReview(
+                        paymentId,
+                        true,
+                        "Reviewed.",
+                        ownerId
+                )
+        );
+
+        assertEquals(PaymentStatus.REVIEW_REQUIRED, reviewPayment.getStatus());
+        assertEquals(SubscriptionStatus.TRIALING, subscription.getStatus());
+        assertEquals(growthPlanId, subscription.getPlanId());
+
+        verify(subscriptions, never()).save(any());
+        verify(payments, never()).save(any());
+    }
+
+    @Test
+    void adminCannotResolvePaymentMoreThanOnce() {
+        Payment reviewPayment = reviewRequiredPayment();
+        reviewPayment.setStatus(PaymentStatus.REVIEW_REJECTED);
+        UUID paymentId = reviewPayment.getId();
+
+        when(payments.findByIdForUpdate(paymentId))
+                .thenReturn(Optional.of(reviewPayment));
+
+        assertThrows(
+                ApiException.class,
+                () -> workflow.decideAdminReview(
+                        paymentId,
+                        true,
+                        "Attempted second decision.",
+                        ownerId
+                )
+        );
+
+        verify(payments).findByIdForUpdate(paymentId);
+        verify(payments, never()).save(any());
+        verifyNoInteractions(subscriptions);
+        verifyNoInteractions(plans);
+    }
+
+    @Test
+    void adminReviewRequiresNonBlankReason() {
+        Payment reviewPayment = reviewRequiredPayment();
+
+        assertThrows(
+                ApiException.class,
+                () -> workflow.decideAdminReview(
+                        reviewPayment.getId(),
+                        false,
+                        "   ",
+                        ownerId
+                )
+        );
+
+        verifyNoInteractions(payments);
+        verifyNoInteractions(subscriptions);
+        verifyNoInteractions(plans);
+    }
+
+    private Payment reviewRequiredPayment() {
+        Payment reviewPayment = payment;
+        ReflectionTestUtils.setField(reviewPayment, "id", UUID.randomUUID());
+
+        reviewPayment.setStatus(PaymentStatus.REVIEW_REQUIRED);
+        reviewPayment.setVerifiedAt(Instant.now());
+        reviewPayment.setSslcommerzValidationId("VAL-ADMIN-123");
+        reviewPayment.setSslcommerzTransactionId(
+                reviewPayment.getMerchantTransactionId()
+        );
+        reviewPayment.setSslcommerzGatewayStatus("VALID");
+        reviewPayment.setSslcommerzRiskLevel("1");
+
+        return reviewPayment;
+    }
+
     private SubscriptionPlan plan(UUID id, String code, long price) {
         SubscriptionPlan plan = new SubscriptionPlan();
         ReflectionTestUtils.setField(plan, "id", id);
