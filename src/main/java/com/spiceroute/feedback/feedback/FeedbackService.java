@@ -113,6 +113,15 @@ public class FeedbackService {
                         "This QR code is no longer active"
                 ));
 
+        // A table and its branch must belong to the same restaurant.
+        // The database currently enforces these foreign keys independently.
+        if (!branch.getRestaurantId().equals(table.getRestaurantId())) {
+            throw new ApiException(
+                    HttpStatus.GONE,
+                    "This QR code is no longer active"
+            );
+        }
+
         restaurants.findById(branch.getRestaurantId())
                 .filter(r -> r.getStatus() == RestaurantStatus.ACTIVE)
                 .orElseThrow(() -> new ApiException(

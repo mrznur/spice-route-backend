@@ -107,7 +107,7 @@ public class AnalyticsService {
 
         // An unknown, foreign or unassigned branch/table is a 404, never an empty 200.
         if (branchId != null) {
-            branchService.requireAccessible(branchId);
+            branchService.requireAccessibleForReporting(branchId);
         }
 
         if (tableId != null) {
@@ -116,7 +116,7 @@ public class AnalyticsService {
                     : tables.findByIdAndRestaurantId(tableId, restaurantId))
                     .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Table not found"));
 
-            branchService.requireAccessible(table.getBranchId());
+            branchService.requireAccessibleForReporting(table.getBranchId());
         }
 
         Instant fromInstant = from == null ? null : from.atStartOfDay(zone).toInstant();

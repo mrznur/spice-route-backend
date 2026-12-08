@@ -74,6 +74,39 @@ public class BranchService {
         return result.stream().map(BranchResponse::from).toList();
     }
 
+    /**
+     * SUPER_ADMIN can access any existing active branch.
+     * OWNER is restricted to active branches in their restaurant.
+     * MANAGER is restricted to their assigned active branches.
+     */
+    @Transactional(readOnly = true)
+    public Branch requireAccessible(UUID branchId) {
+        AuthPrincipal me = CurrentUser.get();
+
+        Branch branch;
+
+        if (me.role() == Role.SUPER_ADMIN) {
+            branch = branches.findById(branchId)
+                    .orElseThrow(BranchService::notFound);
+        } else {
+            branch = branches.findByIdAndRestaurantId(
+                            branchId, CurrentUser.restaurantId())
+                    .orElseThrow(BranchService::notFound);
+        }
+
+        if (!branch.isActive()) {
+            throw notFound();
+        }
+
+        if (me.role() == Role.MANAGER
+                && !managerBranches.existsByUserIdAndBranchId(
+                        me.userId(), branchId)) {
+            throw notFound();
+        }
+
+        return branch;
+    }
+
     @Transactional
     public BranchResponse create(BranchRequest req) {
         AuthPrincipal me = CurrentUser.get();
@@ -165,23 +198,27 @@ public class BranchService {
     }
 
     /**
+     * Allows historical reporting for existing branches, including inactive ones.
      * SUPER_ADMIN can access any existing branch.
      * OWNER is restricted to their restaurant.
-     * MANAGER is restricted to their assigned branches.
+     * MANAGER is restricted to assigned branches in their restaurant.
      */
     @Transactional(readOnly = true)
-    public Branch requireAccessible(UUID branchId) {
+    public Branch requireAccessibleForReporting(UUID branchId) {
         AuthPrincipal me = CurrentUser.get();
 
+        Branch branch;
+
         if (me.role() == Role.SUPER_ADMIN) {
-            return branches.findById(branchId)
+            branch = branches.findById(branchId)
+                    .orElseThrow(BranchService::notFound);
+        } else {
+            branch = branches.findByIdAndRestaurantId(
+                            branchId, CurrentUser.restaurantId())
                     .orElseThrow(BranchService::notFound);
         }
 
-        Branch branch = branches.findByIdAndRestaurantId(
-                        branchId, CurrentUser.restaurantId())
-                .orElseThrow(BranchService::notFound);
-
+        // Unlike operational access, historical reporting allows inactive branches.
         if (me.role() == Role.MANAGER
                 && !managerBranches.existsByUserIdAndBranchId(
                         me.userId(), branchId)) {

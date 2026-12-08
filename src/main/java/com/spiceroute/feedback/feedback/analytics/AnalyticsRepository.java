@@ -95,7 +95,9 @@ public class AnalyticsRepository {
                 + "COUNT(f.id) FILTER (WHERE f.rating = 3) AS r3, "
                 + "COUNT(f.id) FILTER (WHERE f.rating = 4) AS r4, "
                 + "COUNT(f.id) FILTER (WHERE f.rating = 5) AS r5 "
-                + "FROM branches b LEFT JOIN feedbacks f ON f.branch_id = b.id" + on
+                + "FROM branches b LEFT JOIN feedbacks f "
+                + "ON f.branch_id = b.id "
+                + "AND f.restaurant_id = b.restaurant_id" + on
                 + restaurantCondition + scopeSql
                 + " GROUP BY b.id, b.name ORDER BY b.name";
 

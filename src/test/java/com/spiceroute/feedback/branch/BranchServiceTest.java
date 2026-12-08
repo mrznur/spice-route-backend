@@ -365,4 +365,142 @@ void superAdminCanDeactivateBranchWithoutActiveTables() {
         verify(subscriptionLimits).requireCanAddBranch(restaurantA);
     }
 
+
+    @Test
+    void managerCanAccessAssignedActiveBranch() {
+        authenticate(Role.MANAGER, restaurantA);
+
+        Branch activeBranch = branch("Active Branch");
+
+        when(branches.findByIdAndRestaurantId(branchId, restaurantA))
+                .thenReturn(Optional.of(activeBranch));
+
+        when(managerBranches.existsByUserIdAndBranchId(userId, branchId))
+                .thenReturn(true);
+
+        Branch result = service.requireAccessible(branchId);
+
+        assertSame(activeBranch, result);
+        verify(managerBranches).existsByUserIdAndBranchId(userId, branchId);
+    }
+
+    @Test
+    void managerCannotAccessAssignedInactiveBranch() {
+        authenticate(Role.MANAGER, restaurantA);
+
+        Branch inactiveBranch = branch("Inactive Branch");
+        inactiveBranch.setActive(false);
+
+        when(branches.findByIdAndRestaurantId(branchId, restaurantA))
+                .thenReturn(Optional.of(inactiveBranch));
+
+        assertThrows(
+                ApiException.class,
+                () -> service.requireAccessible(branchId)
+        );
+
+        verify(managerBranches, never())
+                .existsByUserIdAndBranchId(userId, branchId);
+    }
+
+    @Test
+    void superAdminCannotAccessInactiveBranchForOperationalActions() {
+        authenticate(Role.SUPER_ADMIN, null);
+
+        Branch inactiveBranch = branch("Inactive Branch");
+        inactiveBranch.setActive(false);
+
+        when(branches.findById(branchId))
+                .thenReturn(Optional.of(inactiveBranch));
+
+        assertThrows(
+                ApiException.class,
+                () -> service.requireAccessible(branchId)
+        );
+
+        verify(branches).findById(branchId);
+        verifyNoInteractions(managerBranches);
+    }
+
+
+
+    @Test
+    void ownerCanAccessInactiveBranchForReporting() {
+        authenticate(Role.OWNER, restaurantA);
+
+        Branch inactiveBranch = branch("Inactive Branch");
+        inactiveBranch.setActive(false);
+
+        when(branches.findByIdAndRestaurantId(branchId, restaurantA))
+                .thenReturn(Optional.of(inactiveBranch));
+
+        Branch result = service.requireAccessibleForReporting(branchId);
+
+        assertSame(inactiveBranch, result);
+        assertFalse(result.isActive());
+
+        verify(branches).findByIdAndRestaurantId(branchId, restaurantA);
+        verifyNoInteractions(managerBranches);
+    }
+
+    @Test
+    void managerCanAccessAssignedInactiveBranchForReporting() {
+        authenticate(Role.MANAGER, restaurantA);
+
+        Branch inactiveBranch = branch("Inactive Branch");
+        inactiveBranch.setActive(false);
+
+        when(branches.findByIdAndRestaurantId(branchId, restaurantA))
+                .thenReturn(Optional.of(inactiveBranch));
+
+        when(managerBranches.existsByUserIdAndBranchId(userId, branchId))
+                .thenReturn(true);
+
+        Branch result = service.requireAccessibleForReporting(branchId);
+
+        assertSame(inactiveBranch, result);
+        assertFalse(result.isActive());
+
+        verify(managerBranches).existsByUserIdAndBranchId(userId, branchId);
+    }
+
+    @Test
+    void managerCannotAccessUnassignedInactiveBranchForReporting() {
+        authenticate(Role.MANAGER, restaurantA);
+
+        Branch inactiveBranch = branch("Inactive Branch");
+        inactiveBranch.setActive(false);
+
+        when(branches.findByIdAndRestaurantId(branchId, restaurantA))
+                .thenReturn(Optional.of(inactiveBranch));
+
+        when(managerBranches.existsByUserIdAndBranchId(userId, branchId))
+                .thenReturn(false);
+
+        assertThrows(
+                ApiException.class,
+                () -> service.requireAccessibleForReporting(branchId)
+        );
+
+        verify(managerBranches).existsByUserIdAndBranchId(userId, branchId);
+    }
+
+    @Test
+    void managerCannotAccessForeignBranchForReportingEvenIfAssigned() {
+        authenticate(Role.MANAGER, restaurantA);
+
+        // Tenant-scoped lookup must reject the foreign branch first.
+        when(branches.findByIdAndRestaurantId(branchId, restaurantA))
+                .thenReturn(Optional.empty());
+
+        assertThrows(
+                ApiException.class,
+                () -> service.requireAccessibleForReporting(branchId)
+        );
+
+        verify(branches).findByIdAndRestaurantId(branchId, restaurantA);
+        verify(managerBranches, never())
+                .existsByUserIdAndBranchId(userId, branchId);
+    }
+
 }

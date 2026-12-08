@@ -231,6 +231,23 @@ class FeedbackServiceSubmitTest {
     }
 
     @Test
+    void tableAndBranchFromDifferentRestaurantsRejectSubmission() {
+        branch.setRestaurantId(UUID.randomUUID());
+
+        assertThatThrownBy(() -> service.submit(request("token-123")))
+                .isInstanceOf(ApiException.class)
+                .satisfies(error -> {
+                    ApiException exception = (ApiException) error;
+                    assertThat(exception.getStatus()).isEqualTo(HttpStatus.GONE);
+                    assertThat(exception.getMessage())
+                            .isEqualTo("This QR code is no longer active");
+                });
+
+        verify(restaurants, never()).findById(any());
+        verify(feedbacks, never()).save(any());
+    }
+
+    @Test
     void suspendedRestaurantReturnsGone() {
         restaurant.setStatus(RestaurantStatus.SUSPENDED);
         assertInactiveQrReturnsGone();

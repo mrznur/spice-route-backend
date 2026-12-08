@@ -3,6 +3,7 @@ package com.spiceroute.feedback.feedback.analytics;
 import com.spiceroute.feedback.branch.BranchService;
 import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.domain.DiningTable;
+import com.spiceroute.feedback.domain.Branch;
 import com.spiceroute.feedback.domain.ManagerBranch;
 import com.spiceroute.feedback.domain.Role;
 import com.spiceroute.feedback.repository.DiningTableRepository;
@@ -185,7 +186,7 @@ class AnalyticsServiceTest {
         doThrow(new ApiException(
                 HttpStatus.NOT_FOUND,
                 "Branch not found"
-        )).when(branchService).requireAccessible(branchB);
+        )).when(branchService).requireAccessibleForReporting(branchB);
 
         assertThrows(
                 ApiException.class,
@@ -204,7 +205,7 @@ class AnalyticsServiceTest {
         doThrow(new ApiException(
                 HttpStatus.NOT_FOUND,
                 "Branch not found"
-        )).when(branchService).requireAccessible(branchB);
+        )).when(branchService).requireAccessibleForReporting(branchB);
 
         assertThrows(
                 ApiException.class,
@@ -232,7 +233,7 @@ class AnalyticsServiceTest {
         verify(tables).findByIdAndRestaurantId(tableId, restaurantA);
         verify(tables, never()).findById(tableId);
 
-        verify(branchService).requireAccessible(branchA);
+        verify(branchService).requireAccessibleForReporting(branchA);
     }
 
     @Test
@@ -250,7 +251,7 @@ class AnalyticsServiceTest {
         );
 
         verify(repository, never()).summary(any());
-        verify(branchService, never()).requireAccessible(any());
+        verify(branchService, never()).requireAccessibleForReporting(any());
     }
 
     @Test
@@ -270,6 +271,29 @@ class AnalyticsServiceTest {
         verify(tables, never())
                 .findByIdAndRestaurantId(any(), any());
 
-        verify(branchService).requireAccessible(branchB);
+        verify(branchService).requireAccessibleForReporting(branchB);
+    }
+
+    @Test
+    void ownerCanQueryAnalyticsForInactiveBranch() {
+        authenticate(Role.OWNER, restaurantA);
+
+        Branch inactiveBranch = new Branch();
+        inactiveBranch.setActive(false);
+
+        when(branchService.requireAccessibleForReporting(branchA))
+                .thenReturn(inactiveBranch);
+
+        service.summary(branchA, null, null, null, null, null);
+
+        verify(branchService).requireAccessibleForReporting(branchA);
+
+        ArgumentCaptor<AnalyticsFilter> captor =
+                ArgumentCaptor.forClass(AnalyticsFilter.class);
+
+        verify(repository).summary(captor.capture());
+
+        assertEquals(branchA, captor.getValue().branchId());
+        assertEquals(restaurantA, captor.getValue().restaurantId());
     }
 }
