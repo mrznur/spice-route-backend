@@ -1,7 +1,9 @@
+
 package com.spiceroute.feedback.security;
 
 import com.spiceroute.feedback.repository.RestaurantRepository;
 import com.spiceroute.feedback.repository.UserRepository;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -129,7 +131,20 @@ public class SecurityConfig {
         config.setAllowCredentials(true);
 
         UrlBasedCorsConfigurationSource source =
-                new UrlBasedCorsConfigurationSource();
+                new UrlBasedCorsConfigurationSource() {
+                    @Override
+                    public CorsConfiguration getCorsConfiguration(
+                            HttpServletRequest request
+                    ) {
+                        String path = request.getServletPath();
+
+                        if (Arrays.asList(PAYMENT_CALLBACKS).contains(path)) {
+                            return null;
+                        }
+
+                        return super.getCorsConfiguration(request);
+                    }
+                };
 
         source.registerCorsConfiguration("/**", config);
 

@@ -1,4 +1,3 @@
-
 spring:
   datasource:
     url: jdbc:postgresql://localhost:5432/feedback_tx_test
@@ -14,6 +13,8 @@ spring:
     enabled: true
 
 app:
+  frontend-base-url: http://localhost:3000
+
   ai:
     daily-limit: ${AI_DAILY_LIMIT:20}
     quota-timezone: ${AI_QUOTA_TIMEZONE:Asia/Dhaka}
