@@ -44,9 +44,18 @@ class AiSummaryTransactionServiceTest {
 
     private UUID restaurantId;
     private UUID branchId;
+    private UUID secondRestaurantId;
+    private UUID secondBranchId;
 
     @AfterEach
     void cleanUp() {
+        if (secondRestaurantId != null) {
+            jdbc.update(
+                    "DELETE FROM restaurants WHERE id = ?",
+                    secondRestaurantId
+            );
+        }
+
         if (restaurantId != null) {
             jdbc.update(
                     "DELETE FROM restaurants WHERE id = ?",
@@ -82,7 +91,8 @@ class AiSummaryTransactionServiceTest {
 
         // Simulate Gemini failing.
         transactionService.failReservation(
-                failedResult.reservationId()
+                failedResult.reservationId(),
+                restaurantId
         );
 
         AiUsageLog failedLog = usageLogs.findById(
@@ -162,6 +172,134 @@ class AiSummaryTransactionServiceTest {
                 HttpStatus.TOO_MANY_REQUESTS,
                 exception.getStatus()
         );
+    }
+
+    @Test
+    void reservationCannotCompleteSummaryForAnotherRestaurant() {
+        createRestaurantAndBranch();
+        createSecondRestaurantAndBranch();
+
+        LocalDate today = LocalDate.now();
+
+        AiSummaryTransactionService.ReservationResult reservation =
+                transactionService.reserveQuota(
+                        restaurantId,
+                        branchId,
+                        today,
+                        today,
+                        "d".repeat(64)
+                );
+
+        AiSummary summary = new AiSummary();
+        summary.setRestaurantId(secondRestaurantId);
+        summary.setBranchId(secondBranchId);
+        summary.setDateFrom(today);
+        summary.setDateTo(today);
+        summary.setInputHash("d".repeat(64));
+        summary.setCommentCount(5);
+        summary.setResult("{}");
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> transactionService.completeReservation(
+                        reservation.reservationId(),
+                        summary,
+                        100,
+                        50
+                )
+        );
+
+        Integer savedSummaries = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM ai_summaries WHERE restaurant_id = ?",
+                Integer.class,
+                secondRestaurantId
+        );
+
+        assertEquals(0, savedSummaries);
+
+        AiUsageLog storedReservation = usageLogs.findById(
+                reservation.reservationId()
+        ).orElseThrow();
+
+        assertEquals("PENDING", storedReservation.getStatus());
+    }
+
+    @Test
+    void summaryCannotUseBranchFromAnotherRestaurant() {
+        createRestaurantAndBranch();
+        createSecondRestaurantAndBranch();
+
+        LocalDate today = LocalDate.now();
+
+        AiSummaryTransactionService.ReservationResult reservation =
+                transactionService.reserveQuota(
+                        restaurantId,
+                        branchId,
+                        today,
+                        today,
+                        "e".repeat(64)
+                );
+
+        AiSummary summary = new AiSummary();
+        summary.setRestaurantId(restaurantId);
+        summary.setBranchId(secondBranchId);
+        summary.setDateFrom(today);
+        summary.setDateTo(today);
+        summary.setInputHash("e".repeat(64));
+        summary.setCommentCount(5);
+        summary.setResult("{}");
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> transactionService.completeReservation(
+                        reservation.reservationId(),
+                        summary,
+                        100,
+                        50
+                )
+        );
+
+        Integer savedSummaries = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM ai_summaries WHERE restaurant_id = ?",
+                Integer.class,
+                restaurantId
+        );
+
+        assertEquals(0, savedSummaries);
+
+        AiUsageLog storedReservation = usageLogs.findById(
+                reservation.reservationId()
+        ).orElseThrow();
+
+        assertEquals("PENDING", storedReservation.getStatus());
+    }
+
+    @Test
+    void anotherRestaurantCannotFailReservation() {
+        createRestaurantAndBranch();
+        createSecondRestaurantAndBranch();
+
+        LocalDate today = LocalDate.now();
+
+        AiSummaryTransactionService.ReservationResult reservation =
+                transactionService.reserveQuota(
+                        restaurantId,
+                        branchId,
+                        today,
+                        today,
+                        "f".repeat(64)
+                );
+
+        transactionService.failReservation(
+                reservation.reservationId(),
+                secondRestaurantId
+        );
+
+        AiUsageLog storedReservation = usageLogs.findById(
+                reservation.reservationId()
+        ).orElseThrow();
+
+        assertEquals("PENDING", storedReservation.getStatus());
     }
 
     @Test
@@ -266,6 +404,31 @@ class AiSummaryTransactionServiceTest {
             start.countDown();
             executor.shutdownNow();
         }
+    }
+
+    private void createSecondRestaurantAndBranch() {
+        secondRestaurantId = UUID.randomUUID();
+        secondBranchId = UUID.randomUUID();
+
+        jdbc.update(
+                """
+                INSERT INTO restaurants (id, name, slug, status)
+                VALUES (?, ?, ?, 'ACTIVE')
+                """,
+                secondRestaurantId,
+                "AI Quota Test Restaurant Two",
+                "ai-quota-test-two-" + secondRestaurantId
+        );
+
+        jdbc.update(
+                """
+                INSERT INTO branches (id, restaurant_id, name)
+                VALUES (?, ?, ?)
+                """,
+                secondBranchId,
+                secondRestaurantId,
+                "AI Quota Test Branch Two"
+        );
     }
 
     private void createRestaurantAndBranch() {

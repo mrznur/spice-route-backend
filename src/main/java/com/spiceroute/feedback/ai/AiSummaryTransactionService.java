@@ -5,6 +5,7 @@ import com.spiceroute.feedback.domain.AiSummary;
 import com.spiceroute.feedback.domain.AiUsageLog;
 import com.spiceroute.feedback.repository.AiSummaryRepository;
 import com.spiceroute.feedback.repository.AiUsageLogRepository;
+import com.spiceroute.feedback.repository.BranchRepository;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -22,6 +23,7 @@ public class AiSummaryTransactionService {
 
     private final AiSummaryRepository summaries;
     private final AiUsageLogRepository usageLogs;
+    private final BranchRepository branches;
     private final AiUsageLogService usageLogService;
     private final int dailyLimit;
     private final ZoneId quotaZone;
@@ -29,12 +31,14 @@ public class AiSummaryTransactionService {
     public AiSummaryTransactionService(
             AiSummaryRepository summaries,
             AiUsageLogRepository usageLogs,
+            BranchRepository branches,
             AiUsageLogService usageLogService,
             @Value("${app.ai.daily-limit:20}") int dailyLimit,
             @Value("${app.ai.quota-timezone:Asia/Dhaka}") String quotaTimezone
     ) {
         this.summaries = summaries;
         this.usageLogs = usageLogs;
+        this.branches = branches;
         this.usageLogService = usageLogService;
 
         if (dailyLimit < 1) {
@@ -112,6 +116,9 @@ public class AiSummaryTransactionService {
     /**
      * Saves the summary and completes its quota reservation
      * in the same database transaction.
+     *
+     * Both the reservation and branch must belong to the
+     * restaurant recorded on the summary.
      */
     @Transactional
     public AiSummary completeReservation(
@@ -120,9 +127,20 @@ public class AiSummaryTransactionService {
             int inputTokens,
             int outputTokens
     ) {
-        AiUsageLog reservation = usageLogs.findById(reservationId)
+        if (reservationId == null || summary == null
+                || summary.getRestaurantId() == null
+                || summary.getBranchId() == null) {
+            throw new IllegalArgumentException(
+                    "Reservation and summary tenant details are required"
+            );
+        }
+
+        UUID restaurantId = summary.getRestaurantId();
+
+        AiUsageLog reservation = usageLogs
+                .findByIdAndRestaurantId(reservationId, restaurantId)
                 .orElseThrow(() -> new IllegalStateException(
-                        "AI usage reservation not found"
+                        "AI usage reservation not found for this restaurant"
                 ));
 
         if (!"PENDING".equals(reservation.getStatus())) {
@@ -131,6 +149,20 @@ public class AiSummaryTransactionService {
             );
         }
 
+        boolean branchBelongsToRestaurant = branches
+                .findByIdAndRestaurantId(
+                        summary.getBranchId(),
+                        restaurantId
+                )
+                .isPresent();
+
+        if (!branchBelongsToRestaurant) {
+            throw new IllegalStateException(
+                    "AI summary branch does not belong to its restaurant"
+            );
+        }
+
+        // All ownership checks happen before summary persistence.
         AiSummary savedSummary = summaries.saveAndFlush(summary);
 
         reservation.setSummaryId(savedSummary.getId());
@@ -144,13 +176,28 @@ public class AiSummaryTransactionService {
     }
 
     /**
-     * Marks an existing reservation as failed.
-     * A separate transaction ensures the update can commit
-     * independently of the failed summary operation.
+     * Marks a reservation as failed only when it belongs
+     * to the supplied restaurant.
+     *
+     * This is a separate transaction from summary completion,
+     * allowing the failure status to commit after a failed
+     * completion transaction has rolled back.
      */
     @Transactional
-    public void failReservation(UUID reservationId) {
-        usageLogs.findById(reservationId).ifPresent(reservation -> {
+    public void failReservation(
+            UUID reservationId,
+            UUID restaurantId
+    ) {
+        if (reservationId == null || restaurantId == null) {
+            throw new IllegalArgumentException(
+                    "Reservation and restaurant IDs are required"
+            );
+        }
+
+        usageLogs.findByIdAndRestaurantId(
+                reservationId,
+                restaurantId
+        ).ifPresent(reservation -> {
             if ("PENDING".equals(reservation.getStatus())) {
                 reservation.setStatus("FAILED");
                 usageLogs.save(reservation);

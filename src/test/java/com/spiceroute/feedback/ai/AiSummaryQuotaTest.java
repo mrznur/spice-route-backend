@@ -421,7 +421,7 @@ class AiSummaryQuotaTest {
                 () -> aiSummaryService.summarise(request(branchId))
         );
 
-        verify(transactionService).failReservation(reservationId);
+        verify(transactionService).failReservation(reservationId, restaurantId);
     }
 
     private void authenticateOwner(UUID userId, UUID restaurantId) {

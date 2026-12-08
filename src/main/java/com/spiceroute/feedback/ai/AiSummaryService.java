@@ -265,7 +265,7 @@ public class AiSummaryService {
             // The Gemini or completion transaction has already returned
             // or rolled back before this separate transaction is started.
             try {
-                transactionService.failReservation(reservationId);
+                transactionService.failReservation(reservationId, restaurantId);
             } catch (RuntimeException loggingEx) {
                 log.error(
                         "Could not mark AI reservation {} as FAILED",

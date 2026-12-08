@@ -19,6 +19,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import com.spiceroute.feedback.subscription.SubscriptionLimitService;
@@ -309,4 +310,59 @@ void superAdminCanDeactivateBranchWithoutActiveTables() {
     verify(tables).countByBranchIdAndActiveTrue(branchId);
     verify(targetBranch).setActive(false);
 }
+
+
+    @Test
+    void ownerBranchCreationChecksSubscriptionQuota() {
+        authenticate(Role.OWNER, restaurantA);
+
+        when(branches.save(any(Branch.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.create(new BranchRequest(
+                "New Branch", "Dhaka", null, null));
+
+        verify(subscriptionLimits).requireCanAddBranch(restaurantA);
+        verify(branches).save(any(Branch.class));
+    }
+
+    @Test
+    void rejectedBranchCreationDoesNotSaveBranch() {
+        authenticate(Role.OWNER, restaurantA);
+
+        doThrow(new ApiException(
+                HttpStatus.CONFLICT, "Branch limit reached"))
+                .when(subscriptionLimits).requireCanAddBranch(restaurantA);
+
+        assertThrows(ApiException.class, () -> service.create(
+                new BranchRequest("New Branch", "Dhaka", null, null)));
+
+        verify(subscriptionLimits).requireCanAddBranch(restaurantA);
+        verify(branches, never()).save(any(Branch.class));
+    }
+
+    @Test
+    void rejectedBranchReactivationKeepsBranchInactive() {
+        authenticate(Role.OWNER, restaurantA);
+
+        Branch inactiveBranch = branch("Inactive Branch");
+        inactiveBranch.setActive(false);
+
+        when(branches.findByIdAndRestaurantId(branchId, restaurantA))
+                .thenReturn(Optional.of(inactiveBranch));
+
+        doThrow(new ApiException(
+                HttpStatus.CONFLICT, "Branch limit reached"))
+                .when(subscriptionLimits).requireCanAddBranch(restaurantA);
+
+        BranchRequest request = new BranchRequest(
+                "Inactive Branch", "Dhaka", true, null);
+
+        assertThrows(ApiException.class,
+                () -> service.update(branchId, request));
+
+        assertFalse(inactiveBranch.isActive());
+        verify(subscriptionLimits).requireCanAddBranch(restaurantA);
+    }
+
 }
