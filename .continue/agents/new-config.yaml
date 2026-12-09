@@ -1,0 +1,17 @@
+
+name: Main Config
+version: 1.0.0
+schema: v1
+
+models:
+  - name: Nemotron 3 Ultra 550B (NVIDIA)
+    provider: openai
+    model: nvidia/nemotron-3-ultra-550b-a55b
+    apiBase: https://integrate.api.nvidia.com/v1
+    apiKey: ${{ secrets.NVIDIA_API_KEY }}
+    capabilities:
+      - tool_use
+    roles:
+      - chat
+      - edit
+      - apply
