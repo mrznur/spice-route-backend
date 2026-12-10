@@ -111,12 +111,10 @@ class FeedbackControllerSecurityTest {
 
     private void stubServiceThrowCrossTenant() {
         when(feedbackService.list(
-                any(UUID.class), any(UUID.class), any(Short.class), any(Short.class),
-                anyString(), any(Instant.class), any(Instant.class), anyInt(), anyInt()
+                any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt()
         )).thenThrow(new ApiException(HttpStatus.NOT_FOUND, "Branch not found"));
 
-        when(feedbackService.stats(any(UUID.class)))
-                .thenThrow(new ApiException(HttpStatus.NOT_FOUND, "Branch not found"));
+        when(feedbackService.stats(any())).thenThrow(new ApiException(HttpStatus.NOT_FOUND, "Branch not found"));
     }
 
     @Test
@@ -268,10 +266,10 @@ class FeedbackControllerSecurityTest {
                         .param("branchId", restaurantB.toString())
         ).andExpect(status().isNotFound());
 
-        verify(feedbackService, times(2)).list(
+        verify(feedbackService).list(
                 eq(restaurantB), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq(0), eq(20)
         );
-        verify(feedbackService, times(1)).stats(eq(restaurantB));
+        verify(feedbackService).stats(eq(restaurantB));
     }
 
     @Test
@@ -355,7 +353,7 @@ class FeedbackControllerSecurityTest {
                         .param("branchId", branchB.toString())
         ).andExpect(status().isNotFound());
 
-        verify(feedbackService, times(2)).list(
+        verify(feedbackService).list(
                 eq(branchB), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq(0), eq(20)
         );
         verify(feedbackService).stats(eq(branchB));

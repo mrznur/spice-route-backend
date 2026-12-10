@@ -364,10 +364,13 @@ public class FeedbackService {
             return;
         }
 
+        if (role == Role.SUPER_ADMIN) {
+            return;
+        }
+
         boolean branchAccessible = branches.findById(branchId)
                 .map(branch -> {
-                    if (role != Role.SUPER_ADMIN
-                            && !branch.getRestaurantId().equals(restaurantId)) {
+                    if (!branch.getRestaurantId().equals(restaurantId)) {
                         return false;
                     }
 
