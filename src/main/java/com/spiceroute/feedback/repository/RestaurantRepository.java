@@ -10,6 +10,8 @@ import java.util.UUID;
 public interface RestaurantRepository extends JpaRepository<Restaurant, UUID> {
     boolean existsBySlug(String slug);
 
+    Optional<Restaurant> findBySlug(String slug);
+
     /** Used by the super-admin API to look up a restaurant by its owner's user id. */
     Optional<Restaurant> findByOwnerId(UUID ownerId);
 

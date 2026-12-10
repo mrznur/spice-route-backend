@@ -7,5 +7,6 @@ public record PublicTableInfo(
         String branchName,
         String tableLabel,
         String logoUrl,
-        String primaryColor
+        String primaryColor,
+        String slug
 ) {}

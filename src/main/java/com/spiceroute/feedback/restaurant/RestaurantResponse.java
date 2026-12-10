@@ -13,7 +13,8 @@ public record RestaurantResponse(
         String status,
         Instant createdAt,
         String logoUrl,
-        String primaryColor
+        String primaryColor,
+        boolean hasLogo
 ) {
     public static RestaurantResponse from(Restaurant r) {
         return new RestaurantResponse(
@@ -23,7 +24,8 @@ public record RestaurantResponse(
                 r.getStatus().name(),
                 r.getCreatedAt(),
                 r.getLogoUrl(),
-                r.getPrimaryColor()
+                r.getPrimaryColor(),
+                r.getLogoImage() != null && r.getLogoImage().length > 0
         );
     }
 }
