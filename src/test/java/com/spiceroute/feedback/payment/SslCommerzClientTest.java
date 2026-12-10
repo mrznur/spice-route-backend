@@ -182,13 +182,82 @@ class SslCommerzClientTest {
     }
 
     @Test
-    void rejectsGatewayUrlContainingUserInfoOrCustomPort() {
+    void rejectsGatewayUrlContainingUserInfo() {
         server.expect(requestTo(SANDBOX_URL + "/gwprocess/v4/api.php"))
                 .andRespond(withSuccess(
                         """
                         {
                           "status": "SUCCESS",
-                          "GatewayPageURL": "https://attacker@sandbox.sslcommerz.com:8443/checkout"
+                          "GatewayPageURL": "https://user:pass@sandbox.sslcommerz.com/checkout"
+                        }
+                        """,
+                        MediaType.APPLICATION_JSON
+                ));
+
+        assertThrows(ApiException.class, () -> client.createSession(
+                payment(), "https://api.example.com/success",
+                "https://api.example.com/fail",
+                "https://api.example.com/cancel",
+                "https://api.example.com/ipn"
+        ));
+
+        server.verify();
+    }
+
+    @Test
+    void rejectsGatewayUrlWithCustomPort() {
+        server.expect(requestTo(SANDBOX_URL + "/gwprocess/v4/api.php"))
+                .andRespond(withSuccess(
+                        """
+                        {
+                          "status": "SUCCESS",
+                          "GatewayPageURL": "https://sandbox.sslcommerz.com:8443/checkout"
+                        }
+                        """,
+                        MediaType.APPLICATION_JSON
+                ));
+
+        assertThrows(ApiException.class, () -> client.createSession(
+                payment(), "https://api.example.com/success",
+                "https://api.example.com/fail",
+                "https://api.example.com/cancel",
+                "https://api.example.com/ipn"
+        ));
+
+        server.verify();
+    }
+
+    @Test
+    void rejectsGatewayUrlWithHostnameSuffixSpoofing() {
+        server.expect(requestTo(SANDBOX_URL + "/gwprocess/v4/api.php"))
+                .andRespond(withSuccess(
+                        """
+                        {
+                          "status": "SUCCESS",
+                          "GatewayPageURL": "https://attacker.sslcommerz.com/checkout"
+                        }
+                        """,
+                        MediaType.APPLICATION_JSON
+                ));
+
+        assertThrows(ApiException.class, () -> client.createSession(
+                payment(), "https://api.example.com/success",
+                "https://api.example.com/fail",
+                "https://api.example.com/cancel",
+                "https://api.example.com/ipn"
+        ));
+
+        server.verify();
+    }
+
+    @Test
+    void rejectsMalformedGatewayUrl() {
+        server.expect(requestTo(SANDBOX_URL + "/gwprocess/v4/api.php"))
+                .andRespond(withSuccess(
+                        """
+                        {
+                          "status": "SUCCESS",
+                          "GatewayPageURL": "not-a-valid-url"
                         }
                         """,
                         MediaType.APPLICATION_JSON
