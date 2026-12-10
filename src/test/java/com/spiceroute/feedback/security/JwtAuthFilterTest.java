@@ -135,6 +135,26 @@ class JwtAuthFilterTest {
                 SecurityContextHolder.getContext().getAuthentication()
         );
     }
+
+    @Test
+    void inactiveUserWithValidAccessTokenIsNotAuthenticated()
+            throws Exception {
+
+        UUID userId = UUID.randomUUID();
+
+        User user = createUser(userId, Role.OWNER, UUID.randomUUID());
+        when(user.isActive()).thenReturn(false);
+
+        when(users.findById(userId)).thenReturn(Optional.of(user));
+
+        runFilter(user);
+
+        assertNull(
+                SecurityContextHolder.getContext().getAuthentication()
+        );
+
+        verifyNoInteractions(restaurants);
+    }
     @Test
 void consecutiveRefreshTokensForSameUserAreUnique() {
     UUID userId = UUID.randomUUID();

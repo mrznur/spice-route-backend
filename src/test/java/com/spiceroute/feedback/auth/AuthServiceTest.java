@@ -21,6 +21,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.mockito.ArgumentCaptor;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -282,6 +283,164 @@ class AuthServiceTest {
         verify(refreshTokens, never()).consumeIfUnused(any());
     }
 
+    @Test
+    void inactiveUserCannotRefresh() {
+        String rawToken = "refresh-token-for-inactive-user";
+        UUID userId = UUID.randomUUID();
+
+        Claims claims = mock(Claims.class);
+        RefreshToken storedToken = mock(RefreshToken.class);
+        User user = mock(User.class);
+
+        when(jwt.parse(rawToken)).thenReturn(claims);
+        when(claims.get("typ", String.class)).thenReturn("refresh");
+        when(refreshTokens.findByTokenHash(JwtService.hash(rawToken)))
+                .thenReturn(Optional.of(storedToken));
+        when(storedToken.isUsed()).thenReturn(false);
+        when(storedToken.getExpiresAt())
+                .thenReturn(Instant.now().plusSeconds(3600));
+        when(storedToken.getUserId()).thenReturn(userId);
+        when(refreshTokens.consumeIfUnused(storedToken.getId())).thenReturn(1);
+        when(users.findById(userId)).thenReturn(Optional.of(user));
+        when(user.isActive()).thenReturn(false);
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.refresh(new RefreshRequest(rawToken))
+        );
+
+        assertEquals(HttpStatus.FORBIDDEN, exception.getStatus());
+        assertEquals("Account is disabled", exception.getMessage());
+
+        verify(jwt, never()).createAccessToken(any());
+        verify(jwt, never()).createRefreshToken(any());
+        verify(refreshTokens, never()).save(any());
+    }
+
+    @Test
+    void userOfSuspendedRestaurantCannotRefresh() {
+        String rawToken = "refresh-token-for-suspended-restaurant";
+        UUID userId = UUID.randomUUID();
+        UUID restaurantId = UUID.randomUUID();
+
+        Claims claims = mock(Claims.class);
+        RefreshToken storedToken = mock(RefreshToken.class);
+        User user = mock(User.class);
+        Restaurant restaurant = mock(Restaurant.class);
+
+        when(jwt.parse(rawToken)).thenReturn(claims);
+        when(claims.get("typ", String.class)).thenReturn("refresh");
+        when(refreshTokens.findByTokenHash(JwtService.hash(rawToken)))
+                .thenReturn(Optional.of(storedToken));
+        when(storedToken.isUsed()).thenReturn(false);
+        when(storedToken.getExpiresAt())
+                .thenReturn(Instant.now().plusSeconds(3600));
+        when(storedToken.getUserId()).thenReturn(userId);
+        when(refreshTokens.consumeIfUnused(storedToken.getId())).thenReturn(1);
+        when(users.findById(userId)).thenReturn(Optional.of(user));
+        when(user.isActive()).thenReturn(true);
+        when(user.getRestaurantId()).thenReturn(restaurantId);
+        when(restaurants.findById(restaurantId))
+                .thenReturn(Optional.of(restaurant));
+        when(restaurant.getStatus()).thenReturn(RestaurantStatus.SUSPENDED);
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.refresh(new RefreshRequest(rawToken))
+        );
+
+        assertEquals(HttpStatus.FORBIDDEN, exception.getStatus());
+        assertEquals("Restaurant is suspended", exception.getMessage());
+
+        verify(jwt, never()).createAccessToken(any());
+        verify(jwt, never()).createRefreshToken(any());
+        verify(refreshTokens, never()).save(any());
+    }
+
+    @Test
+    void reusedRefreshTokenIsRejected() {
+        String rawToken = "reused-refresh-token";
+        UUID userId = UUID.randomUUID();
+
+        Claims claims = mock(Claims.class);
+        RefreshToken storedToken = mock(RefreshToken.class);
+
+        when(jwt.parse(rawToken)).thenReturn(claims);
+        when(claims.get("typ", String.class)).thenReturn("refresh");
+        when(refreshTokens.findByTokenHash(JwtService.hash(rawToken)))
+                .thenReturn(Optional.of(storedToken));
+        when(storedToken.isUsed()).thenReturn(true);
+        when(storedToken.getUserId()).thenReturn(userId);
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.refresh(new RefreshRequest(rawToken))
+        );
+
+        assertEquals(HttpStatus.UNAUTHORIZED, exception.getStatus());
+        assertEquals("Refresh token already used. All sessions have been invalidated for security.", exception.getMessage());
+
+        verify(revocationService).revokeAllForUser(userId);
+        verify(jwt, never()).createAccessToken(any());
+        verify(jwt, never()).createRefreshToken(any());
+        verify(refreshTokens, never()).save(any());
+        verify(refreshTokens, never()).consumeIfUnused(any());
+    }
+
+    @Test
+    void reuseRevokesEntireTokenFamily() {
+        String rawToken = "reused-refresh-token";
+        UUID userId = UUID.randomUUID();
+
+        Claims claims = mock(Claims.class);
+        RefreshToken storedToken = mock(RefreshToken.class);
+
+        when(jwt.parse(rawToken)).thenReturn(claims);
+        when(claims.get("typ", String.class)).thenReturn("refresh");
+        when(refreshTokens.findByTokenHash(JwtService.hash(rawToken)))
+                .thenReturn(Optional.of(storedToken));
+        when(storedToken.isUsed()).thenReturn(false);
+        when(storedToken.getExpiresAt())
+                .thenReturn(Instant.now().plusSeconds(3600));
+        when(storedToken.getUserId()).thenReturn(userId);
+        when(refreshTokens.consumeIfUnused(storedToken.getId())).thenReturn(0);
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.refresh(new RefreshRequest(rawToken))
+        );
+
+        assertEquals(HttpStatus.UNAUTHORIZED, exception.getStatus());
+        assertEquals("Refresh token already used. All sessions have been invalidated for security.", exception.getMessage());
+
+        verify(revocationService).revokeAllForUser(userId);
+        verify(jwt, never()).createAccessToken(any());
+        verify(jwt, never()).createRefreshToken(any());
+        verify(refreshTokens, never()).save(any());
+    }
+
+    @Test
+    void noTokensIssuedAfterReuseDetection() {
+        String rawToken = "reused-refresh-token";
+        UUID userId = UUID.randomUUID();
+
+        Claims claims = mock(Claims.class);
+        RefreshToken storedToken = mock(RefreshToken.class);
+
+        when(jwt.parse(rawToken)).thenReturn(claims);
+        when(claims.get("typ", String.class)).thenReturn("refresh");
+        when(refreshTokens.findByTokenHash(JwtService.hash(rawToken)))
+                .thenReturn(Optional.of(storedToken));
+        when(storedToken.isUsed()).thenReturn(true);
+        when(storedToken.getUserId()).thenReturn(userId);
+
+        assertThrows(ApiException.class, () -> authService.refresh(new RefreshRequest(rawToken)));
+
+        verify(jwt, never()).createAccessToken(any());
+        verify(jwt, never()).createRefreshToken(any());
+        verify(refreshTokens, never()).save(any());
+    }
+
     private User createUser(
             Role role,
             UUID restaurantId,
@@ -304,5 +463,230 @@ class AuthServiceTest {
         when(jwt.createAccessToken(user)).thenReturn("access-token");
         when(jwt.createRefreshToken(user)).thenReturn("refresh-token");
         when(jwt.getRefreshDays()).thenReturn(7L);
+    }
+
+    @Test
+    void successfulRefreshRotatesTokensAndInvalidatesOldToken() {
+        String oldRefreshToken = "old-refresh-token";
+        String newAccessToken = "new-access-token";
+        String newRefreshToken = "new-refresh-token";
+        UUID userId = UUID.randomUUID();
+
+        Claims claims = mock(Claims.class);
+        RefreshToken storedToken = mock(RefreshToken.class);
+        User user = mock(User.class);
+
+        when(jwt.parse(oldRefreshToken)).thenReturn(claims);
+        when(claims.get("typ", String.class)).thenReturn("refresh");
+        when(refreshTokens.findByTokenHash(JwtService.hash(oldRefreshToken)))
+                .thenReturn(Optional.of(storedToken));
+        when(storedToken.isUsed()).thenReturn(false);
+        when(storedToken.getExpiresAt())
+                .thenReturn(Instant.now().plusSeconds(3600));
+        when(storedToken.getUserId()).thenReturn(userId);
+        when(refreshTokens.consumeIfUnused(storedToken.getId())).thenReturn(1);
+        when(users.findById(userId)).thenReturn(Optional.of(user));
+        when(user.isActive()).thenReturn(true);
+        when(user.getId()).thenReturn(userId);
+        when(jwt.createAccessToken(user)).thenReturn(newAccessToken);
+        when(jwt.createRefreshToken(user)).thenReturn(newRefreshToken);
+        when(jwt.getRefreshDays()).thenReturn(7L);
+
+        AuthResponse response = authService.refresh(new RefreshRequest(oldRefreshToken));
+
+        assertEquals(newAccessToken, response.accessToken());
+        assertEquals(newRefreshToken, response.refreshToken());
+
+        verify(refreshTokens).consumeIfUnused(storedToken.getId());
+
+        ArgumentCaptor<RefreshToken> captor = ArgumentCaptor.forClass(RefreshToken.class);
+        verify(refreshTokens).save(captor.capture());
+        RefreshToken savedToken = captor.getValue();
+        assertEquals(JwtService.hash(newRefreshToken), savedToken.getTokenHash());
+        assertEquals(userId, savedToken.getUserId());
+
+        when(refreshTokens.findByTokenHash(JwtService.hash(oldRefreshToken)))
+                .thenReturn(Optional.of(storedToken));
+        when(storedToken.isUsed()).thenReturn(true);
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.refresh(new RefreshRequest(oldRefreshToken))
+        );
+
+        assertEquals(HttpStatus.UNAUTHORIZED, exception.getStatus());
+        assertEquals("Refresh token already used. All sessions have been invalidated for security.", exception.getMessage());
+    }
+
+    @Test
+    void expiredRefreshTokenReturnsUnauthorized() {
+        String expiredToken = "expired-refresh-token";
+        UUID userId = UUID.randomUUID();
+
+        Claims claims = mock(Claims.class);
+        RefreshToken storedToken = mock(RefreshToken.class);
+
+        when(jwt.parse(expiredToken)).thenReturn(claims);
+        when(claims.get("typ", String.class)).thenReturn("refresh");
+        when(refreshTokens.findByTokenHash(JwtService.hash(expiredToken)))
+                .thenReturn(Optional.of(storedToken));
+        when(storedToken.isUsed()).thenReturn(false);
+        when(storedToken.getExpiresAt())
+                .thenReturn(Instant.now().minusSeconds(3600));
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.refresh(new RefreshRequest(expiredToken))
+        );
+
+        assertEquals(HttpStatus.UNAUTHORIZED, exception.getStatus());
+        assertEquals("Refresh token expired", exception.getMessage());
+
+        verify(jwt, never()).createAccessToken(any());
+        verify(jwt, never()).createRefreshToken(any());
+        verify(refreshTokens, never()).save(any());
+    }
+
+    @Test
+    void malformedRefreshTokenReturnsUnauthorized() {
+        String malformedToken = "malformed.invalid.token";
+
+        when(jwt.parse(malformedToken))
+                .thenThrow(new JwtException("Invalid token"));
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.refresh(new RefreshRequest(malformedToken))
+        );
+
+        assertEquals(HttpStatus.UNAUTHORIZED, exception.getStatus());
+        assertEquals("Invalid or expired refresh token", exception.getMessage());
+
+        verifyNoInteractions(refreshTokens, users);
+    }
+
+    @Test
+    void unknownRefreshTokenNotInDatabaseReturnsUnauthorized() {
+        String unknownToken = "unknown-refresh-token";
+
+        Claims claims = mock(Claims.class);
+
+        when(jwt.parse(unknownToken)).thenReturn(claims);
+        when(claims.get("typ", String.class)).thenReturn("refresh");
+        when(refreshTokens.findByTokenHash(JwtService.hash(unknownToken)))
+                .thenReturn(Optional.empty());
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.refresh(new RefreshRequest(unknownToken))
+        );
+
+        assertEquals(HttpStatus.UNAUTHORIZED, exception.getStatus());
+        assertEquals("Refresh token not recognised", exception.getMessage());
+
+        verify(jwt, never()).createAccessToken(any());
+        verify(jwt, never()).createRefreshToken(any());
+        verify(refreshTokens, never()).save(any());
+    }
+
+    @Test
+    void logoutThenRefreshWithSameTokenReturnsUnauthorized() {
+        String refreshToken = "refresh-token-to-logout";
+        UUID userId = UUID.randomUUID();
+
+        Claims claims = mock(Claims.class);
+        RefreshToken storedToken = mock(RefreshToken.class);
+        User user = mock(User.class);
+
+        when(jwt.parse(refreshToken)).thenReturn(claims);
+        when(claims.get("typ", String.class)).thenReturn("refresh");
+        when(refreshTokens.findByTokenHash(JwtService.hash(refreshToken)))
+                .thenReturn(Optional.of(storedToken));
+        when(storedToken.isUsed()).thenReturn(false);
+        when(storedToken.getExpiresAt())
+                .thenReturn(Instant.now().plusSeconds(3600));
+        when(storedToken.getId()).thenReturn(UUID.randomUUID());
+
+        authService.logout(refreshToken);
+
+        verify(refreshTokens).consumeIfUnused(storedToken.getId());
+
+        when(refreshTokens.findByTokenHash(JwtService.hash(refreshToken)))
+                .thenReturn(Optional.of(storedToken));
+        when(storedToken.isUsed()).thenReturn(true);
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.refresh(new RefreshRequest(refreshToken))
+        );
+
+        assertEquals(HttpStatus.UNAUTHORIZED, exception.getStatus());
+        assertEquals("Refresh token already used. All sessions have been invalidated for security.", exception.getMessage());
+    }
+
+    @Test
+    void reusedTokenRevokesAllUnusedTokensForThatUserButNotOtherUsers() {
+        String reusedToken = "reused-refresh-token";
+        UUID targetUserId = UUID.randomUUID();
+        UUID otherUserId = UUID.randomUUID();
+
+        Claims claims = mock(Claims.class);
+        RefreshToken storedToken = mock(RefreshToken.class);
+
+        when(jwt.parse(reusedToken)).thenReturn(claims);
+        when(claims.get("typ", String.class)).thenReturn("refresh");
+        when(refreshTokens.findByTokenHash(JwtService.hash(reusedToken)))
+                .thenReturn(Optional.of(storedToken));
+        when(storedToken.isUsed()).thenReturn(true);
+        when(storedToken.getUserId()).thenReturn(targetUserId);
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.refresh(new RefreshRequest(reusedToken))
+        );
+
+        assertEquals(HttpStatus.UNAUTHORIZED, exception.getStatus());
+        assertEquals("Refresh token already used. All sessions have been invalidated for security.", exception.getMessage());
+
+        verify(revocationService).revokeAllForUser(targetUserId);
+        verify(revocationService, never()).revokeAllForUser(otherUserId);
+        verify(jwt, never()).createAccessToken(any());
+        verify(jwt, never()).createRefreshToken(any());
+        verify(refreshTokens, never()).save(any());
+        verify(refreshTokens, never()).consumeIfUnused(any());
+    }
+
+    @Test
+    void raceConditionReuseRevokesAllUnusedTokensForThatUserButNotOtherUsers() {
+        String reusedToken = "reused-refresh-token";
+        UUID targetUserId = UUID.randomUUID();
+        UUID otherUserId = UUID.randomUUID();
+
+        Claims claims = mock(Claims.class);
+        RefreshToken storedToken = mock(RefreshToken.class);
+
+        when(jwt.parse(reusedToken)).thenReturn(claims);
+        when(claims.get("typ", String.class)).thenReturn("refresh");
+        when(refreshTokens.findByTokenHash(JwtService.hash(reusedToken)))
+                .thenReturn(Optional.of(storedToken));
+        when(storedToken.isUsed()).thenReturn(false);
+        when(storedToken.getExpiresAt())
+                .thenReturn(Instant.now().plusSeconds(3600));
+        when(storedToken.getUserId()).thenReturn(targetUserId);
+        when(refreshTokens.consumeIfUnused(storedToken.getId())).thenReturn(0);
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.refresh(new RefreshRequest(reusedToken))
+        );
+
+        assertEquals(HttpStatus.UNAUTHORIZED, exception.getStatus());
+        assertEquals("Refresh token already used. All sessions have been invalidated for security.", exception.getMessage());
+
+        verify(revocationService).revokeAllForUser(targetUserId);
+        verify(revocationService, never()).revokeAllForUser(otherUserId);
+        verify(jwt, never()).createAccessToken(any());
+        verify(jwt, never()).createRefreshToken(any());
+        verify(refreshTokens, never()).save(any());
     }
 }
