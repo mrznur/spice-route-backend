@@ -343,4 +343,67 @@ class FeedbackServiceAuthorizationTest {
         verify(feedbacks, times(5)).count(org.mockito.ArgumentMatchers.<org.springframework.data.jpa.domain.Specification<com.spiceroute.feedback.domain.Feedback>>any());
     }
 
+    @Test
+    void superAdminCanListFeedbackAcrossRestaurants() {
+        authenticate(Role.SUPER_ADMIN, null);
+
+        stubEmptyFeedbackPage();
+
+        FeedbackPageResponse response = service.list(
+                branchB, null, null, null, null, null, null, 0, 20
+        );
+
+        assertNotNull(response);
+        assertEquals(0, response.totalElements());
+
+        verify(feedbacks).findAll(
+                org.mockito.ArgumentMatchers
+                        .<Specification<com.spiceroute.feedback.domain.Feedback>>any(),
+                any(Pageable.class)
+        );
+        verify(managerBranches, never()).findByUserId(any());
+        verify(branches, never()).findById(any());
+    }
+
+    @Test
+    void superAdminCanListFeedbackUsingAnotherRestaurantsTable() {
+        authenticate(Role.SUPER_ADMIN, null);
+
+        when(tables.findById(tableB))
+                .thenReturn(Optional.of(table(tableB, restaurantB, branchB)));
+
+        stubEmptyFeedbackPage();
+
+        FeedbackPageResponse response = service.list(
+                null, tableB, null, null, null, null, null, 0, 20
+        );
+
+        assertNotNull(response);
+        assertEquals(0, response.totalElements());
+
+        verify(feedbacks).findAll(
+                org.mockito.ArgumentMatchers
+                        .<Specification<com.spiceroute.feedback.domain.Feedback>>any(),
+                any(Pageable.class)
+        );
+        verify(tables).findById(tableB);
+        verify(managerBranches, never()).findByUserId(any());
+    }
+
+    @Test
+    void superAdminStatsAccessesCrossRestaurantBranch() {
+        authenticate(Role.SUPER_ADMIN, null);
+
+        // SUPER_ADMIN skips branch validation entirely, so no branch lookup occurs
+        when(feedbacks.count(org.mockito.ArgumentMatchers.<org.springframework.data.jpa.domain.Specification<com.spiceroute.feedback.domain.Feedback>>any())).thenReturn(0L);
+
+        FeedbackStatsResponse response = service.stats(branchB);
+
+        assertNotNull(response);
+        assertEquals(0, response.totalFeedback());
+
+        verify(feedbacks, times(5)).count(org.mockito.ArgumentMatchers.<org.springframework.data.jpa.domain.Specification<com.spiceroute.feedback.domain.Feedback>>any());
+        verify(branches, never()).findById(any());
+        verify(managerBranches, never()).findByUserId(any());
+    }
 }
