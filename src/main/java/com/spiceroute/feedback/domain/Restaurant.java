@@ -28,6 +28,18 @@ public class Restaurant {
     @Column(name = "primary_color", length = 7)
     private String primaryColor;
 
+    @Column(name = "logo_image", columnDefinition = "BYTEA")
+    private byte[] logoImage;
+
+    @Column(name = "logo_mime_type", length = 100)
+    private String logoMimeType;
+
+    @Column(name = "logo_filename", length = 255)
+    private String logoFilename;
+
+    @Column(name = "logo_size")
+    private Long logoSize;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private RestaurantStatus status = RestaurantStatus.ACTIVE;
@@ -51,6 +63,14 @@ public class Restaurant {
     public void setLogoUrl(String logoUrl) { this.logoUrl = logoUrl; }
     public String getPrimaryColor() { return primaryColor; }
     public void setPrimaryColor(String primaryColor) { this.primaryColor = primaryColor; }
+    public byte[] getLogoImage() { return logoImage; }
+    public void setLogoImage(byte[] logoImage) { this.logoImage = logoImage; }
+    public String getLogoMimeType() { return logoMimeType; }
+    public void setLogoMimeType(String logoMimeType) { this.logoMimeType = logoMimeType; }
+    public String getLogoFilename() { return logoFilename; }
+    public void setLogoFilename(String logoFilename) { this.logoFilename = logoFilename; }
+    public Long getLogoSize() { return logoSize; }
+    public void setLogoSize(Long logoSize) { this.logoSize = logoSize; }
     public RestaurantStatus getStatus() { return status; }
     public void setStatus(RestaurantStatus status) { this.status = status; }
     public Instant getCreatedAt() { return createdAt; }

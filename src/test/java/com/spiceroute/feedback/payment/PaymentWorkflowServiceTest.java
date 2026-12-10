@@ -762,4 +762,217 @@ class PaymentWorkflowServiceTest {
                 "Test risk result"
         );
     }
+
+    @Test
+    void failedPaymentCannotBecomeValidViaCallback() {
+        payment.setStatus(PaymentStatus.FAILED);
+
+        when(payments.findByMerchantTransactionIdForUpdate(
+                payment.getMerchantTransactionId()
+        )).thenReturn(Optional.of(payment));
+
+        String result = workflow.finalizeValidation(
+                payment.getMerchantTransactionId(),
+                "VAL-123",
+                validResponse("0")
+        );
+
+        assertEquals("pending", result);
+        assertEquals(PaymentStatus.FAILED, payment.getStatus());
+        verifyNoInteractions(subscriptions);
+        verifyNoInteractions(plans);
+        verify(payments, never()).save(any());
+    }
+
+    @Test
+    void callbackForFailedPaymentReturnsPendingAndDoesNotActivateSubscription() {
+        payment.setStatus(PaymentStatus.FAILED);
+
+        when(payments.findByMerchantTransactionIdForUpdate(
+                payment.getMerchantTransactionId()
+        )).thenReturn(Optional.of(payment));
+
+        String result = workflow.finalizeValidation(
+                payment.getMerchantTransactionId(),
+                "VAL-123",
+                validResponse("0")
+        );
+
+        assertEquals("pending", result);
+        assertEquals(PaymentStatus.FAILED, payment.getStatus());
+        verifyNoInteractions(subscriptions);
+        verifyNoInteractions(plans);
+        verify(payments, never()).save(any());
+    }
+
+    @Test
+    void reconciliationOnlyQueriesPendingPayments() {
+        Payment pendingPayment = new Payment();
+        pendingPayment.setRestaurantId(restaurantId);
+        pendingPayment.setStatus(PaymentStatus.PENDING);
+        pendingPayment.setMerchantTransactionId("PENDING-TXN");
+
+        when(payments.findFirstByRestaurantIdAndStatusOrderByCreatedAtDesc(
+                restaurantId,
+                PaymentStatus.PENDING
+        )).thenReturn(Optional.of(pendingPayment));
+
+        Payment result = workflow.findPendingPayment(restaurantId);
+
+        assertSame(pendingPayment, result);
+        verify(payments).findFirstByRestaurantIdAndStatusOrderByCreatedAtDesc(
+                restaurantId,
+                PaymentStatus.PENDING
+        );
+        verifyNoMoreInteractions(payments);
+    }
+
+    @Test
+    void lateSuccessAfterFailureLeavesPaymentAsFailed() {
+        payment.setStatus(PaymentStatus.FAILED);
+
+        when(payments.findByMerchantTransactionIdForUpdate(
+                payment.getMerchantTransactionId()
+        )).thenReturn(Optional.of(payment));
+
+        workflow.markGatewayFailed(payment.getMerchantTransactionId(), "FAILED");
+
+        String result = workflow.finalizeValidation(
+                payment.getMerchantTransactionId(),
+                "VAL-123",
+                validResponse("0")
+        );
+
+        assertEquals("pending", result);
+        assertEquals(PaymentStatus.FAILED, payment.getStatus());
+        verifyNoInteractions(subscriptions);
+        verifyNoInteractions(plans);
+        verify(payments, never()).save(any(Payment.class));
+    }
+
+    @Test
+    void nonBdtCurrencyDoesNotActivateSubscription() {
+        when(payments.findByMerchantTransactionIdForUpdate(
+                payment.getMerchantTransactionId()
+        )).thenReturn(Optional.of(payment));
+
+        String result = workflow.finalizeValidation(
+                payment.getMerchantTransactionId(),
+                "VAL-123",
+                validation(
+                        payment.getMerchantTransactionId(),
+                        "VAL-123",
+                        "VALID",
+                        "999.00",
+                        "USD",
+                        "0"
+                )
+        );
+
+        assertEquals("pending", result);
+        assertEquals(PaymentStatus.PENDING, payment.getStatus());
+        verifyNoInteractions(subscriptions);
+        verifyNoInteractions(plans);
+        verify(payments, never()).save(any());
+    }
+
+    @Test
+    void unsupportedGatewayTransactionStatusDoesNotActivateSubscription() {
+        when(payments.findByMerchantTransactionIdForUpdate(
+                payment.getMerchantTransactionId()
+        )).thenReturn(Optional.of(payment));
+
+        String result = workflow.finalizeValidation(
+                payment.getMerchantTransactionId(),
+                "VAL-123",
+                validation(
+                        payment.getMerchantTransactionId(),
+                        "VAL-123",
+                        "INVALID_STATUS",
+                        "999.00",
+                        "BDT",
+                        "0"
+                )
+        );
+
+        assertEquals("pending", result);
+        assertEquals(PaymentStatus.PENDING, payment.getStatus());
+        verifyNoInteractions(subscriptions);
+        verifyNoInteractions(plans);
+        verify(payments, never()).save(any());
+    }
+
+    @Test
+    void incorrectValidationTransactionIdDoesNotActivateSubscription() {
+        when(payments.findByMerchantTransactionIdForUpdate(
+                payment.getMerchantTransactionId()
+        )).thenReturn(Optional.of(payment));
+
+        String result = workflow.finalizeValidation(
+                payment.getMerchantTransactionId(),
+                "VAL-123",
+                validation(
+                        "WRONG-TRANSACTION-ID",
+                        "VAL-123",
+                        "VALID",
+                        "999.00",
+                        "BDT",
+                        "0"
+                )
+        );
+
+        assertEquals("pending", result);
+        assertEquals(PaymentStatus.PENDING, payment.getStatus());
+        verifyNoInteractions(subscriptions);
+        verifyNoInteractions(plans);
+        verify(payments, never()).save(any());
+    }
+
+    @Test
+    void incorrectValidationIdDoesNotActivateSubscription() {
+        when(payments.findByMerchantTransactionIdForUpdate(
+                payment.getMerchantTransactionId()
+        )).thenReturn(Optional.of(payment));
+
+        String result = workflow.finalizeValidation(
+                payment.getMerchantTransactionId(),
+                "WRONG-VALIDATION-ID",
+                validation(
+                        payment.getMerchantTransactionId(),
+                        "VAL-123",
+                        "VALID",
+                        "999.00",
+                        "BDT",
+                        "0"
+                )
+        );
+
+        assertEquals("pending", result);
+        assertEquals(PaymentStatus.PENDING, payment.getStatus());
+        verifyNoInteractions(subscriptions);
+        verifyNoInteractions(plans);
+        verify(payments, never()).save(any());
+    }
+
+    @Test
+    void invalidRiskLevelRequiresManualReview() {
+        when(payments.findByMerchantTransactionIdForUpdate(
+                payment.getMerchantTransactionId()
+        )).thenReturn(Optional.of(payment));
+
+        when(payments.save(any(Payment.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        String result = workflow.finalizeValidation(
+                payment.getMerchantTransactionId(),
+                "VAL-123",
+                validResponse("2")
+        );
+
+        assertEquals("review", result);
+        assertEquals(PaymentStatus.REVIEW_REQUIRED, payment.getStatus());
+        assertEquals("2", payment.getSslcommerzRiskLevel());
+        verifyNoInteractions(subscriptions);
+        verifyNoInteractions(plans);
+        verify(payments).save(payment);
+    }
 }

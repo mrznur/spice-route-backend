@@ -45,7 +45,8 @@ public class PublicTableService {
                 branch.getName(),
                 table.getLabel(),
                 restaurant.getLogoUrl(),
-                restaurant.getPrimaryColor()
+                restaurant.getPrimaryColor(),
+                restaurant.getSlug()
         );
     }
 

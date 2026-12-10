@@ -48,7 +48,8 @@ class PublicTableControllerSecurityTest {
                         "Gulshan",
                         "Table 1",
                         "https://example.com/logo.png",
-                        "#7A0E22"
+                        "#7A0E22",
+                        "spiceroute-demo"
                 ));
 
         mockMvc.perform(get("/api/public/tables/{qrToken}", "valid-token"))
