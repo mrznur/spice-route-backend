@@ -2,6 +2,7 @@ package com.spiceroute.feedback.auth;
 
 import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.common.SlidingWindowRateLimiter;
+import com.spiceroute.feedback.email.EmailService;
 import com.spiceroute.feedback.repository.RefreshTokenRepository;
 import com.spiceroute.feedback.repository.RestaurantRepository;
 import com.spiceroute.feedback.repository.UserRepository;
@@ -38,7 +39,14 @@ class AuthServiceLoginRateLimitTest {
                 mock(JwtService.class),
                 limiter,
                 mock(RefreshTokenRevocationService.class),
-                mock(SubscriptionService.class)
+                mock(SubscriptionService.class),
+                mock(EmailService.class),
+                24L,   // verificationTokenExpiryHours
+                3,     // resendMaxAttempts
+                1L,    // resendWindowHours
+                30L,   // resetTokenExpiryMinutes
+                3,     // resetMaxAttempts
+                1L     // resetWindowHours
         );
 
         LoginRequest request = new LoginRequest(
