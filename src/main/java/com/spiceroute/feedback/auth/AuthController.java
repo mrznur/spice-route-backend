@@ -1,8 +1,9 @@
-
 package com.spiceroute.feedback.auth;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -18,7 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
 
-@Tag(name = "Auth", description = "Register, login, refresh and logout")
+@Tag(name = "Auth", description = "Register, login, refresh, logout and email verification")
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
@@ -51,11 +52,14 @@ public class AuthController {
         );
 
         HttpHeaders headers = new HttpHeaders();
-        authCookieService.addAuthCookies(
-                headers,
-                response.accessToken(),
-                response.refreshToken()
-        );
+        // Only set cookies if tokens are present (verified accounts)
+        if (response.accessToken() != null && response.refreshToken() != null) {
+            authCookieService.addAuthCookies(
+                    headers,
+                    response.accessToken(),
+                    response.refreshToken()
+            );
+        }
 
         return ResponseEntity.status(HttpStatus.CREATED)
                 .headers(headers)
@@ -78,6 +82,41 @@ public class AuthController {
         return ResponseEntity.ok()
                 .headers(headers)
                 .body(response.user());
+    }
+
+    @PostMapping("/verify-email")
+    public ResponseEntity<Void> verifyEmail(
+            @Valid @RequestBody VerifyEmailRequest req
+    ) {
+        authService.verifyEmail(req.token());
+        return ResponseEntity.ok().build();
+    }
+
+    @PostMapping("/resend-verification")
+    public ResponseEntity<Void> resendVerification(
+            @Valid @RequestBody ResendVerificationRequest req
+    ) {
+        authService.resendVerificationEmail(req.email());
+        return ResponseEntity.ok().build();
+    }
+
+    @PostMapping("/forgot-password")
+    @ResponseStatus(HttpStatus.OK)
+    public ResponseEntity<Void> requestPasswordReset(
+            @Valid @RequestBody ForgotPasswordRequest req,
+            HttpServletRequest request
+    ) {
+        authService.requestPasswordReset(req.email(), request.getRemoteAddr());
+        return ResponseEntity.ok().build();
+    }
+
+    @PostMapping("/reset-password")
+    @ResponseStatus(HttpStatus.OK)
+    public ResponseEntity<Void> resetPassword(
+            @Valid @RequestBody ResetPasswordRequest req
+    ) {
+        authService.resetPassword(req.token(), req.newPassword());
+        return ResponseEntity.ok().build();
     }
 
     @PostMapping("/refresh")
@@ -127,4 +166,21 @@ public class AuthController {
                 .headers(headers)
                 .build();
     }
+
+    public record VerifyEmailRequest(
+            @NotBlank String token
+    ) {}
+
+    public record ResendVerificationRequest(
+            @NotBlank @Email String email
+    ) {}
+
+    public record ForgotPasswordRequest(
+            @NotBlank @Email String email
+    ) {}
+
+    public record ResetPasswordRequest(
+            @NotBlank String token,
+            @NotBlank String newPassword
+    ) {}
 }

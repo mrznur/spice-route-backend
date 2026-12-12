@@ -1,6 +1,6 @@
 
 server:
-  port: 8080
+  port: ${PORT:8080}
 
 spring:
   application:
@@ -29,6 +29,16 @@ management:
   endpoint:
     health:
       show-details: never
+      probes:
+        enabled: true
+  health:
+    mail:
+      enabled: false
+  health-groups:
+    liveness:
+      include: ping
+    readiness:
+      include: db
 
 springdoc:
   api-docs:

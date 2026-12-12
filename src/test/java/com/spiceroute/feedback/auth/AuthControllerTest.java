@@ -99,6 +99,41 @@ class AuthControllerTest {
     }
 
     @Test
+    void registerOwnerReturnsCreatedWithoutTokensForUnverifiedOwner() throws Exception {
+        AuthResponse.UserInfo userInfo = new AuthResponse.UserInfo(
+                java.util.UUID.randomUUID(),
+                "John Doe",
+                "john@example.com",
+                com.spiceroute.feedback.domain.Role.OWNER,
+                java.util.UUID.randomUUID()
+        );
+        // No tokens for unverified owner
+        AuthResponse authResponse = new AuthResponse(
+                null,
+                null,
+                userInfo
+        );
+
+        when(authService.registerOwner(any(RegisterRequest.class), anyString()))
+                .thenReturn(authResponse);
+
+        MvcResult result = mockMvc.perform(post("/api/auth/register-owner")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(registerRequest)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.name").value("John Doe"))
+                .andExpect(jsonPath("$.email").value("john@example.com"))
+                .andExpect(jsonPath("$.role").value("OWNER"))
+                .andReturn();
+
+        // No cookies should be set for unverified owner
+        List<String> setCookieHeaders = result.getResponse().getHeaders("Set-Cookie");
+        if (setCookieHeaders != null) {
+            assertTrue(setCookieHeaders.stream().noneMatch(h -> h.contains("accessToken") && !h.contains("Max-Age=0")));
+        }
+    }
+
+    @Test
     void registerOwnerWithInvalidEmailReturnsBadRequest() throws Exception {
         RegisterRequest invalidRequest = new RegisterRequest(
                 "John Doe",
@@ -185,6 +220,59 @@ class AuthControllerTest {
                 .andExpect(status().isBadRequest());
 
         verify(authService, never()).login(any());
+    }
+
+    @Test
+    void verifyEmailReturnsOk() throws Exception {
+        AuthController.VerifyEmailRequest request = new AuthController.VerifyEmailRequest("valid-token");
+
+        mockMvc.perform(post("/api/auth/verify-email")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk());
+
+        verify(authService).verifyEmail("valid-token");
+    }
+
+    @Test
+    void verifyEmailWithInvalidTokenReturnsBadRequest() throws Exception {
+        AuthController.VerifyEmailRequest request = new AuthController.VerifyEmailRequest("invalid-token");
+
+        doThrow(new com.spiceroute.feedback.common.ApiException(
+                org.springframework.http.HttpStatus.BAD_REQUEST,
+                "Invalid or expired verification token"
+        )).when(authService).verifyEmail("invalid-token");
+
+        mockMvc.perform(post("/api/auth/verify-email")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.error").value("Invalid or expired verification token"));
+    }
+
+    @Test
+    void resendVerificationReturnsOk() throws Exception {
+        AuthController.ResendVerificationRequest request = new AuthController.ResendVerificationRequest("john@example.com");
+
+        mockMvc.perform(post("/api/auth/resend-verification")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk());
+
+        verify(authService).resendVerificationEmail("john@example.com");
+    }
+
+    @Test
+    void resendVerificationWithInvalidEmailReturnsBadRequest() throws Exception {
+        String invalidJson = "{\"email\": \"invalid-email\"}";
+
+        mockMvc.perform(post("/api/auth/resend-verification")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(invalidJson))
+                .andExpect(status().isBadRequest());
+
+        verify(authService, never()).resendVerificationEmail(anyString());
     }
 
     @Test
