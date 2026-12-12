@@ -1,6 +1,6 @@
 
 server:
-  port: 8080
+  port: ${PORT:8080}
 
 spring:
   profiles:
@@ -17,6 +17,20 @@ spring:
     open-in-view: false
   flyway:
     enabled: true
+  mail:
+    host: ${MAIL_HOST:smtp.gmail.com}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
 
 management:
   endpoints:
@@ -26,6 +40,16 @@ management:
   endpoint:
     health:
       show-details: never
+      probes:
+        enabled: true
+  health:
+    mail:
+      enabled: false
+  health-groups:
+    liveness:
+      include: ping
+    readiness:
+      include: db
 
 springdoc:
   api-docs:
@@ -59,6 +83,13 @@ app:
     sandbox: ${SSLCOMMERZ_SANDBOX:true}
     store-id: ${SSLCOMMERZ_STORE_ID:}
     store-password: ${SSLCOMMERZ_STORE_PASSWORD:}
+  email:
+    verification-token-expiry-hours: 24
+    resend-rate-limit-attempts: 3
+    resend-rate-limit-window-hours: 1
+    reset-token-expiry-minutes: 30
+    reset-rate-limit-attempts: 3
+    reset-rate-limit-window-hours: 1
 logging:
   level:
     org.springframework.security: DEBUG
