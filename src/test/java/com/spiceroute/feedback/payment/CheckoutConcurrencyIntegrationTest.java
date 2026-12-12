@@ -24,6 +24,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -50,6 +51,7 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 
 @SpringBootTest
 @ActiveProfiles("test")
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class CheckoutConcurrencyIntegrationTest {
 
     @Autowired
@@ -1005,6 +1007,8 @@ class CheckoutConcurrencyIntegrationTest {
         CountDownLatch allReady = new CountDownLatch(10);
         CountDownLatch allDone = new CountDownLatch(10);
         AtomicReference<Exception> exceptionRef = new AtomicReference<>();
+        AtomicInteger successCount = new AtomicInteger(0);
+        AtomicInteger conflictCount = new AtomicInteger(0);
 
         try {
             for (int i = 0; i < 10; i++) {
@@ -1020,7 +1024,15 @@ class CheckoutConcurrencyIntegrationTest {
                                     paymentService.startGrowthCheckout(
                                             checkoutRequest, idempotencyKey
                                     );
+                                    successCount.incrementAndGet();
                                     return null;
+                                } catch (ApiException e) {
+                                    if (e.getStatus() == org.springframework.http.HttpStatus.CONFLICT) {
+                                        conflictCount.incrementAndGet();
+                                    } else {
+                                        exceptionRef.set(e);
+                                    }
+                                    throw e;
                                 } catch (Exception e) {
                                     exceptionRef.set(e);
                                     throw e;
@@ -1046,6 +1058,9 @@ class CheckoutConcurrencyIntegrationTest {
             if (exceptionRef.get() != null) {
                 throw exceptionRef.get();
             }
+
+            int totalProcessed = successCount.get() + conflictCount.get();
+            assertTrue(totalProcessed >= 1, "At least one thread should process the payment");
 
             try (var cu = mockCurrentUser()) {
                 TransactionTemplate tx = new TransactionTemplate(transactionManager);
@@ -1078,17 +1093,14 @@ class CheckoutConcurrencyIntegrationTest {
         Mockito.when(sslCommerzClient.queryTransaction(Mockito.anyString()))
                 .thenReturn(failedQueryResponse);
 
-        var failingSession = new SslCommerzSessionResponse(
-                "FAILED", "Gateway error", null, null
-        );
-
         Mockito.when(sslCommerzClient.createSession(
                 Mockito.any(),
                 Mockito.anyString(),
                 Mockito.anyString(),
                 Mockito.anyString(),
                 Mockito.anyString()
-        )).thenReturn(failingSession);
+        )).thenThrow(new ApiException(org.springframework.http.HttpStatus.BAD_GATEWAY,
+                "SSLCommerz could not initialize the payment session."));
 
         ExecutorService executor = Executors.newFixedThreadPool(2);
         CountDownLatch startLatch = new CountDownLatch(1);
@@ -1108,27 +1120,22 @@ class CheckoutConcurrencyIntegrationTest {
                 try {
                     startLatch.await();
                     try (var cu = mockCurrentUser()) {
-                        TransactionTemplate tx = new TransactionTemplate(transactionManager);
-                        tx.executeWithoutResult(status -> {
-                            try {
-                                paymentService.startGrowthCheckout(checkoutRequest, firstKey);
-                            } catch (ApiException e) {
-                                if (e.getStatus() == org.springframework.http.HttpStatus.BAD_GATEWAY) {
-                                    failureCount.incrementAndGet();
-                                } else if (e.getStatus() == org.springframework.http.HttpStatus.CONFLICT) {
-                                    conflictCount.incrementAndGet();
-                                } else {
-                                    otherErrorCount.incrementAndGet();
-                                    exceptionRef.set(e);
-                                }
-                                status.setRollbackOnly();
-                            } catch (Exception e) {
+                        try {
+                            paymentService.startGrowthCheckout(checkoutRequest, firstKey);
+                        } catch (ApiException e) {
+                            if (e.getStatus() == org.springframework.http.HttpStatus.BAD_GATEWAY) {
+                                failureCount.incrementAndGet();
+                            } else if (e.getStatus() == org.springframework.http.HttpStatus.CONFLICT) {
+                                conflictCount.incrementAndGet();
+                            } else {
+                                otherErrorCount.incrementAndGet();
                                 exceptionRef.set(e);
-                                status.setRollbackOnly();
-                            } finally {
-                                bothDone.countDown();
                             }
-                        });
+                        } catch (Exception e) {
+                            exceptionRef.set(e);
+                        } finally {
+                            bothDone.countDown();
+                        }
                     }
                 } catch (Exception e) {
                     exceptionRef.set(e);
@@ -1142,27 +1149,22 @@ class CheckoutConcurrencyIntegrationTest {
                     startLatch.await();
                     Thread.sleep(50);
                     try (var cu = mockCurrentUser()) {
-                        TransactionTemplate tx = new TransactionTemplate(transactionManager);
-                        tx.executeWithoutResult(status -> {
-                            try {
-                                paymentService.startGrowthCheckout(checkoutRequest, secondKey);
-                            } catch (ApiException e) {
-                                if (e.getStatus() == org.springframework.http.HttpStatus.BAD_GATEWAY) {
-                                    failureCount.incrementAndGet();
-                                } else if (e.getStatus() == org.springframework.http.HttpStatus.CONFLICT) {
-                                    conflictCount.incrementAndGet();
-                                } else {
-                                    otherErrorCount.incrementAndGet();
-                                    exceptionRef.set(e);
-                                }
-                                status.setRollbackOnly();
-                            } catch (Exception e) {
+                        try {
+                            paymentService.startGrowthCheckout(checkoutRequest, secondKey);
+                        } catch (ApiException e) {
+                            if (e.getStatus() == org.springframework.http.HttpStatus.BAD_GATEWAY) {
+                                failureCount.incrementAndGet();
+                            } else if (e.getStatus() == org.springframework.http.HttpStatus.CONFLICT) {
+                                conflictCount.incrementAndGet();
+                            } else {
+                                otherErrorCount.incrementAndGet();
                                 exceptionRef.set(e);
-                                status.setRollbackOnly();
-                            } finally {
-                                bothDone.countDown();
                             }
-                        });
+                        } catch (Exception e) {
+                            exceptionRef.set(e);
+                        } finally {
+                            bothDone.countDown();
+                        }
                     }
                 } catch (Exception e) {
                     exceptionRef.set(e);
@@ -1188,21 +1190,18 @@ class CheckoutConcurrencyIntegrationTest {
             assertTrue(failureCount.get() >= 1, "At least one thread should fail with BAD_GATEWAY");
 
             try (var cu = mockCurrentUser()) {
-                TransactionTemplate tx = new TransactionTemplate(transactionManager);
-                tx.executeWithoutResult(status -> {
-                    long pendingCount = jdbc.queryForObject(
-                            "SELECT COUNT(*) FROM payments WHERE restaurant_id = ? AND status = 'PENDING'",
-                            Long.class, restaurantId
-                    );
-                    // At least one payment should exist (no orphaned records)
-                    assertTrue(pendingCount >= 1, "At least one PENDING payment should exist (no orphaned records)");
+                long pendingCount = jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM payments WHERE restaurant_id = ? AND status = 'PENDING'",
+                        Long.class, restaurantId
+                );
+                // At least one payment should exist (no orphaned records)
+                assertTrue(pendingCount >= 1, "At least one PENDING payment should exist (no orphaned records)");
 
-                    long nullGatewayUrl = jdbc.queryForObject(
-                            "SELECT COUNT(*) FROM payments WHERE restaurant_id = ? AND gateway_page_url IS NULL",
-                            Long.class, restaurantId
-                    );
-                    assertTrue(nullGatewayUrl >= 1, "Payments should have null gateway_page_url");
-                });
+                long nullGatewayUrl = jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM payments WHERE restaurant_id = ? AND gateway_page_url IS NULL",
+                        Long.class, restaurantId
+                );
+                assertTrue(nullGatewayUrl >= 1, "Payments should have null gateway_page_url");
             }
 
         } finally {

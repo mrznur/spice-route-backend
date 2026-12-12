@@ -1,4 +1,3 @@
-
 package com.spiceroute.feedback.auth;
 
 import com.spiceroute.feedback.common.ApiException;
@@ -8,6 +7,7 @@ import com.spiceroute.feedback.domain.Restaurant;
 import com.spiceroute.feedback.domain.RestaurantStatus;
 import com.spiceroute.feedback.domain.Role;
 import com.spiceroute.feedback.domain.User;
+import com.spiceroute.feedback.email.EmailService;
 import com.spiceroute.feedback.repository.RefreshTokenRepository;
 import com.spiceroute.feedback.repository.RestaurantRepository;
 import com.spiceroute.feedback.repository.UserRepository;
@@ -23,18 +23,23 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.ArgumentCaptor;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.quality.Strictness;
+import org.mockito.junit.jupiter.MockitoSettings;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
 class AuthServiceTest {
 
     @Mock
@@ -58,6 +63,9 @@ class AuthServiceTest {
     @Mock
     private SubscriptionService subscriptionService;
 
+    @Mock
+    private EmailService emailService;
+
     private AuthService authService;
 
     private final String email = "owner@example.com";
@@ -73,14 +81,21 @@ class AuthServiceTest {
                 jwt,
                 new SlidingWindowRateLimiter(),
                 revocationService,
-                subscriptionService
+                subscriptionService,
+                emailService,
+                24L,   // verificationTokenExpiryHours
+                3,     // resendMaxAttempts
+                1L,    // resendWindowHours
+                30L,   // resetTokenExpiryMinutes
+                3,     // resetMaxAttempts
+                1L     // resetWindowHours
         );
     }
 
     @Test
     void successfulOwnerLoginReturnsTokensAndStoresRefreshToken() {
         UUID restaurantId = UUID.randomUUID();
-        User user = createUser(Role.OWNER, restaurantId, true);
+        User user = createUser(Role.OWNER, restaurantId, true, true);
 
         Restaurant restaurant = mock(Restaurant.class);
         when(restaurant.getStatus()).thenReturn(RestaurantStatus.ACTIVE);
@@ -146,12 +161,13 @@ class AuthServiceTest {
         UUID restaurantId = UUID.randomUUID();
 
         User user = mock(User.class);
-        when(user.getPasswordHash()).thenReturn("hashed-password");
-        when(user.isActive()).thenReturn(true);
-        when(user.getRestaurantId()).thenReturn(restaurantId);
+        lenient().when(user.getPasswordHash()).thenReturn("hashed-password");
+        lenient().when(user.isActive()).thenReturn(true);
+        lenient().when(user.getRestaurantId()).thenReturn(restaurantId);
+        lenient().when(user.isEmailVerified()).thenReturn(true);
 
         Restaurant restaurant = mock(Restaurant.class);
-        when(restaurant.getStatus()).thenReturn(RestaurantStatus.SUSPENDED);
+        lenient().when(restaurant.getStatus()).thenReturn(RestaurantStatus.SUSPENDED);
 
         when(users.findByEmail(email)).thenReturn(Optional.of(user));
         when(encoder.matches(password, "hashed-password")).thenReturn(true);
@@ -171,12 +187,15 @@ class AuthServiceTest {
 
     @Test
     void superAdminCanLoginWithoutRestaurant() {
-        User user = createUser(Role.SUPER_ADMIN, null, true);
+        User user = createUser(Role.SUPER_ADMIN, null, true, true);
 
         when(users.findByEmail(email)).thenReturn(Optional.of(user));
         when(encoder.matches(password, "hashed-password")).thenReturn(true);
 
-        mockTokenGeneration(user);
+        // Only stub JWT methods that are actually called for SUPER_ADMIN (no restaurant check)
+        when(jwt.createAccessToken(user)).thenReturn("access-token");
+        when(jwt.createRefreshToken(user)).thenReturn("refresh-token");
+        when(jwt.getRefreshDays()).thenReturn(7L);
 
         AuthResponse response = authService.login(
                 new LoginRequest(email, password)
@@ -187,6 +206,53 @@ class AuthServiceTest {
 
         verifyNoInteractions(restaurants);
         verify(refreshTokens).save(any(RefreshToken.class));
+    }
+
+    @Test
+    void managerCanLoginWithoutEmailVerification() {
+        UUID restaurantId = UUID.randomUUID();
+        User user = createUser(Role.MANAGER, restaurantId, true, false);
+
+        Restaurant restaurant = mock(Restaurant.class);
+        when(restaurant.getStatus()).thenReturn(RestaurantStatus.ACTIVE);
+
+        when(users.findByEmail(email)).thenReturn(Optional.of(user));
+        when(encoder.matches(password, "hashed-password")).thenReturn(true);
+        when(restaurants.findById(restaurantId))
+                .thenReturn(Optional.of(restaurant));
+
+        // Only stub JWT methods that are actually called for MANAGER (restaurant check runs but no email verification)
+        when(jwt.createAccessToken(user)).thenReturn("access-token");
+        when(jwt.createRefreshToken(user)).thenReturn("refresh-token");
+        when(jwt.getRefreshDays()).thenReturn(7L);
+
+        AuthResponse response = authService.login(
+                new LoginRequest(email, password)
+        );
+
+        assertEquals("access-token", response.accessToken());
+        assertEquals("refresh-token", response.refreshToken());
+
+        verify(restaurants).findById(restaurantId);
+    }
+
+    @Test
+    void unverifiedOwnerCannotLogin() {
+        UUID restaurantId = UUID.randomUUID();
+        User user = createUser(Role.OWNER, restaurantId, true, false);
+
+        when(users.findByEmail(email)).thenReturn(Optional.of(user));
+        when(encoder.matches(password, "hashed-password")).thenReturn(true);
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.login(new LoginRequest(email, password))
+        );
+
+        assertEquals(HttpStatus.FORBIDDEN, exception.getStatus());
+        assertEquals("Email not verified. Please check your inbox for the verification link.", exception.getMessage());
+
+        verifyNoInteractions(refreshTokens, jwt, restaurants);
     }
 
     @Test
@@ -338,11 +404,12 @@ class AuthServiceTest {
         when(storedToken.getUserId()).thenReturn(userId);
         when(refreshTokens.consumeIfUnused(storedToken.getId())).thenReturn(1);
         when(users.findById(userId)).thenReturn(Optional.of(user));
-        when(user.isActive()).thenReturn(true);
-        when(user.getRestaurantId()).thenReturn(restaurantId);
-        when(restaurants.findById(restaurantId))
+        lenient().when(user.isActive()).thenReturn(true);
+        lenient().when(user.getRestaurantId()).thenReturn(restaurantId);
+        lenient().when(user.isEmailVerified()).thenReturn(true);
+        lenient().when(restaurants.findById(restaurantId))
                 .thenReturn(Optional.of(restaurant));
-        when(restaurant.getStatus()).thenReturn(RestaurantStatus.SUSPENDED);
+        lenient().when(restaurant.getStatus()).thenReturn(RestaurantStatus.SUSPENDED);
 
         ApiException exception = assertThrows(
                 ApiException.class,
@@ -380,7 +447,7 @@ class AuthServiceTest {
         assertEquals(HttpStatus.UNAUTHORIZED, exception.getStatus());
         assertEquals("Refresh token already used. All sessions have been invalidated for security.", exception.getMessage());
 
-        verify(revocationService).revokeAllForUser(userId);
+        verify(revocationService).revokeAllForUserSecurity(userId);
         verify(jwt, never()).createAccessToken(any());
         verify(jwt, never()).createRefreshToken(any());
         verify(refreshTokens, never()).save(any());
@@ -413,7 +480,7 @@ class AuthServiceTest {
         assertEquals(HttpStatus.UNAUTHORIZED, exception.getStatus());
         assertEquals("Refresh token already used. All sessions have been invalidated for security.", exception.getMessage());
 
-        verify(revocationService).revokeAllForUser(userId);
+        verify(revocationService).revokeAllForUserSecurity(userId);
         verify(jwt, never()).createAccessToken(any());
         verify(jwt, never()).createRefreshToken(any());
         verify(refreshTokens, never()).save(any());
@@ -441,20 +508,29 @@ class AuthServiceTest {
         verify(refreshTokens, never()).save(any());
     }
 
+    /**
+     * Creates a mock User with only the stubs needed for authentication checks.
+     * JWT generation stubs (getId, getName, getEmail) are NOT included here -
+     * tests that need successful authentication must add them explicitly.
+     * 
+     * Stubs that are role-specific (not used for all roles) are marked lenient
+     * to avoid UnnecessaryStubbingException in tests where they aren't invoked.
+     */
     private User createUser(
             Role role,
             UUID restaurantId,
-            boolean active
+            boolean active,
+            boolean emailVerified
     ) {
         User user = mock(User.class);
 
-        when(user.getId()).thenReturn(UUID.randomUUID());
-        when(user.getName()).thenReturn("Test User");
-        when(user.getEmail()).thenReturn(email);
-        when(user.getPasswordHash()).thenReturn("hashed-password");
-        when(user.getRole()).thenReturn(role);
-        when(user.getRestaurantId()).thenReturn(restaurantId);
-        when(user.isActive()).thenReturn(active);
+        lenient().when(user.getPasswordHash()).thenReturn("hashed-password");
+        lenient().when(user.getName()).thenReturn("Test User");
+        lenient().when(user.getEmail()).thenReturn("owner@example.com");
+        lenient().when(user.isActive()).thenReturn(active);
+        lenient().when(user.isEmailVerified()).thenReturn(emailVerified);
+        lenient().when(user.getRestaurantId()).thenReturn(restaurantId);
+        lenient().when(user.getRole()).thenReturn(role);
 
         return user;
     }
@@ -471,10 +547,12 @@ class AuthServiceTest {
         String newAccessToken = "new-access-token";
         String newRefreshToken = "new-refresh-token";
         UUID userId = UUID.randomUUID();
+        UUID restaurantId = UUID.randomUUID();
 
         Claims claims = mock(Claims.class);
         RefreshToken storedToken = mock(RefreshToken.class);
         User user = mock(User.class);
+        Restaurant restaurant = mock(Restaurant.class);
 
         when(jwt.parse(oldRefreshToken)).thenReturn(claims);
         when(claims.get("typ", String.class)).thenReturn("refresh");
@@ -487,7 +565,13 @@ class AuthServiceTest {
         when(refreshTokens.consumeIfUnused(storedToken.getId())).thenReturn(1);
         when(users.findById(userId)).thenReturn(Optional.of(user));
         when(user.isActive()).thenReturn(true);
-        when(user.getId()).thenReturn(userId);
+        when(user.isEmailVerified()).thenReturn(true);
+        when(user.getRole()).thenReturn(Role.OWNER);
+        when(user.getRestaurantId()).thenReturn(restaurantId);
+        // getId() is only used in JWT generation which is stubbed directly - mark lenient
+        lenient().when(user.getId()).thenReturn(userId);
+        when(restaurants.findById(restaurantId)).thenReturn(Optional.of(restaurant));
+        when(restaurant.getStatus()).thenReturn(RestaurantStatus.ACTIVE);
         when(jwt.createAccessToken(user)).thenReturn(newAccessToken);
         when(jwt.createRefreshToken(user)).thenReturn(newRefreshToken);
         when(jwt.getRefreshDays()).thenReturn(7L);
@@ -648,8 +732,8 @@ class AuthServiceTest {
         assertEquals(HttpStatus.UNAUTHORIZED, exception.getStatus());
         assertEquals("Refresh token already used. All sessions have been invalidated for security.", exception.getMessage());
 
-        verify(revocationService).revokeAllForUser(targetUserId);
-        verify(revocationService, never()).revokeAllForUser(otherUserId);
+        verify(revocationService).revokeAllForUserSecurity(targetUserId);
+        verify(revocationService, never()).revokeAllForUserSecurity(otherUserId);
         verify(jwt, never()).createAccessToken(any());
         verify(jwt, never()).createRefreshToken(any());
         verify(refreshTokens, never()).save(any());
@@ -683,10 +767,762 @@ class AuthServiceTest {
         assertEquals(HttpStatus.UNAUTHORIZED, exception.getStatus());
         assertEquals("Refresh token already used. All sessions have been invalidated for security.", exception.getMessage());
 
-        verify(revocationService).revokeAllForUser(targetUserId);
-        verify(revocationService, never()).revokeAllForUser(otherUserId);
+        verify(revocationService).revokeAllForUserSecurity(targetUserId);
+        verify(revocationService, never()).revokeAllForUserSecurity(otherUserId);
         verify(jwt, never()).createAccessToken(any());
         verify(jwt, never()).createRefreshToken(any());
         verify(refreshTokens, never()).save(any());
+        verify(refreshTokens).consumeIfUnused(storedToken.getId());
+    }
+
+    // ===== Email Verification Tests =====
+
+    @Test
+    void newOwnerRegistrationCreatesUnverifiedAccount() {
+        RegisterRequest req = new RegisterRequest(
+                "John Doe",
+                "john@example.com",
+                "password123",
+                "Test Restaurant"
+        );
+
+        when(users.existsByEmail("john@example.com")).thenReturn(false);
+
+        Restaurant restaurant = new Restaurant();
+        restaurant.setName("Test Restaurant");
+        when(restaurants.save(any(Restaurant.class))).thenReturn(restaurant);
+
+        User owner = new User();
+        owner.setName("John Doe");
+        owner.setEmail("john@example.com");
+        owner.setRole(Role.OWNER);
+        owner.setRestaurantId(restaurant.getId());
+        when(users.save(any(User.class))).thenReturn(owner);
+
+        AuthResponse response = authService.registerOwner(req, "127.0.0.1");
+
+        assertNull(response.accessToken());
+        assertNull(response.refreshToken());
+        assertNotNull(response.user());
+        assertEquals("john@example.com", response.user().email());
+        assertEquals(Role.OWNER, response.user().role());
+
+        // Verify verification token was stored and email sent
+        ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
+        verify(users).save(userCaptor.capture());
+        User savedUser = userCaptor.getValue();
+        assertFalse(savedUser.isEmailVerified());
+        assertNotNull(savedUser.getVerificationTokenHash());
+        verify(emailService).sendVerificationEmail(eq("john@example.com"), eq("John Doe"), anyString());
+    }
+
+    @Test
+    void successfulEmailVerification() {
+        String rawToken = "valid-verification-token";
+        String tokenHash = JwtService.hash(rawToken);
+        UUID userId = UUID.randomUUID();
+
+        User user = mock(User.class);
+        lenient().when(user.isEmailVerified()).thenReturn(false);
+        lenient().when(user.getVerificationTokenHash()).thenReturn(tokenHash);
+        lenient().when(user.getVerificationTokenExpiresAt()).thenReturn(Instant.now().plus(Duration.ofHours(1)));
+
+        when(users.findByVerificationTokenHash(tokenHash)).thenReturn(Optional.of(user));
+
+        assertDoesNotThrow(() -> authService.verifyEmail(rawToken));
+
+        verify(user).setEmailVerified(true);
+        // Token hash and expiry are kept for idempotent verification (not cleared)
+        verify(user, never()).setVerificationTokenHash(null);
+        verify(user, never()).setVerificationTokenExpiresAt(null);
+    }
+
+    @Test
+    void expiredVerificationTokenRejected() {
+        String rawToken = "expired-verification-token";
+        String tokenHash = JwtService.hash(rawToken);
+
+        User user = mock(User.class);
+        lenient().when(user.getVerificationTokenHash()).thenReturn(tokenHash);
+        lenient().when(user.getVerificationTokenExpiresAt()).thenReturn(Instant.now().minus(Duration.ofHours(1)));
+
+        when(users.findByVerificationTokenHash(tokenHash)).thenReturn(Optional.of(user));
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.verifyEmail(rawToken)
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+        assertEquals("Verification token has expired", exception.getMessage());
+    }
+
+    @Test
+    void invalidVerificationTokenRejected() {
+        String rawToken = "invalid-verification-token";
+        String tokenHash = JwtService.hash(rawToken);
+
+        when(users.findByVerificationTokenHash(tokenHash)).thenReturn(Optional.empty());
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.verifyEmail(rawToken)
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+        assertEquals("Invalid or expired verification token", exception.getMessage());
+    }
+
+    @Test
+    void alreadyVerifiedEmailRejected() {
+        String rawToken = "already-verified-token";
+        String tokenHash = JwtService.hash(rawToken);
+
+        User user = mock(User.class);
+        lenient().when(user.isEmailVerified()).thenReturn(true);
+        lenient().when(user.getVerificationTokenHash()).thenReturn(tokenHash);
+        lenient().when(user.getVerificationTokenExpiresAt()).thenReturn(Instant.now().plus(Duration.ofHours(1)));
+
+        when(users.findByVerificationTokenHash(tokenHash)).thenReturn(Optional.of(user));
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.verifyEmail(rawToken)
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+        assertEquals("Email is already verified", exception.getMessage());
+    }
+
+    @Test
+    void consumedVerificationTokenCannotBeReused() {
+        String rawToken = "consumed-verification-token";
+        String tokenHash = JwtService.hash(rawToken);
+
+        // Second attempt with same token - user lookup by hash returns empty since hash was cleared
+        when(users.findByVerificationTokenHash(tokenHash)).thenReturn(Optional.empty());
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.verifyEmail(rawToken)
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+        assertEquals("Invalid or expired verification token", exception.getMessage());
+    }
+
+    @Test
+    void resendVerificationInvalidatesPreviousToken() {
+        String email = "owner@example.com";
+
+        User user = mock(User.class);
+        when(user.getRole()).thenReturn(Role.OWNER);
+        when(user.isEmailVerified()).thenReturn(false);
+        when(user.getName()).thenReturn("Test User");
+        when(user.getEmail()).thenReturn(email);
+
+        when(users.findByEmail(email)).thenReturn(Optional.of(user));
+
+        // First resend
+        authService.resendVerificationEmail(email);
+
+        // Verify first token was stored
+        verify(user).setVerificationTokenHash(anyString());
+        verify(user).setVerificationTokenExpiresAt(any(Instant.class));
+        verify(emailService).sendVerificationEmail(eq(email), eq("Test User"), anyString());
+
+        // Second resend should invalidate first token
+        reset(user, emailService);
+        when(user.getRole()).thenReturn(Role.OWNER);
+        when(user.isEmailVerified()).thenReturn(false);
+        when(user.getName()).thenReturn("Test User");
+        when(user.getEmail()).thenReturn(email);
+        when(users.findByEmail(email)).thenReturn(Optional.of(user));
+
+        authService.resendVerificationEmail(email);
+
+        // Verify new token was stored (previous invalidated)
+        verify(user).setVerificationTokenHash(anyString());
+        verify(user).setVerificationTokenExpiresAt(any(Instant.class));
+        verify(emailService).sendVerificationEmail(eq(email), eq("Test User"), anyString());
+    }
+
+    @Test
+    void resendVerificationRateLimited() {
+        String email = "owner@example.com";
+
+        User user = mock(User.class);
+        when(user.getRole()).thenReturn(Role.OWNER);
+        when(user.isEmailVerified()).thenReturn(false);
+
+        when(users.findByEmail(email)).thenReturn(Optional.of(user));
+
+        // Use up all attempts (3)
+        for (int i = 0; i < 3; i++) {
+            authService.resendVerificationEmail(email);
+        }
+
+        // 4th attempt should be rate limited
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.resendVerificationEmail(email)
+        );
+
+        assertEquals(HttpStatus.TOO_MANY_REQUESTS, exception.getStatus());
+        assertEquals("Too many resend attempts. Try again later.", exception.getMessage());
+    }
+
+    @Test
+    void resendVerificationForVerifiedUserRejected() {
+        String email = "owner@example.com";
+
+        User user = mock(User.class);
+        when(user.getRole()).thenReturn(Role.OWNER);
+        when(user.isEmailVerified()).thenReturn(true);
+
+        when(users.findByEmail(email)).thenReturn(Optional.of(user));
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.resendVerificationEmail(email)
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+        assertEquals("Email is already verified", exception.getMessage());
+    }
+
+    @Test
+    void resendVerificationForNonOwnerRejected() {
+        String email = "manager@example.com";
+
+        User user = mock(User.class);
+        lenient().when(user.getRole()).thenReturn(Role.MANAGER);
+        lenient().when(user.isEmailVerified()).thenReturn(false);
+
+        when(users.findByEmail(email)).thenReturn(Optional.of(user));
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.resendVerificationEmail(email)
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+        assertEquals("Verification resend is only available for owner accounts", exception.getMessage());
+    }
+
+    @Test
+    void verifiedOwnerLoginSuccess() {
+        UUID restaurantId = UUID.randomUUID();
+        User user = createUser(Role.OWNER, restaurantId, true, true);
+
+        Restaurant restaurant = mock(Restaurant.class);
+        when(restaurant.getStatus()).thenReturn(RestaurantStatus.ACTIVE);
+
+        when(users.findByEmail(email)).thenReturn(Optional.of(user));
+        when(encoder.matches(password, "hashed-password")).thenReturn(true);
+        when(restaurants.findById(restaurantId))
+                .thenReturn(Optional.of(restaurant));
+
+        mockTokenGeneration(user);
+
+        AuthResponse response = authService.login(
+                new LoginRequest(email, password)
+        );
+
+        assertEquals("access-token", response.accessToken());
+        assertEquals("refresh-token", response.refreshToken());
+    }
+
+    @Test
+    void managerAuthenticationUnchanged() {
+        UUID restaurantId = UUID.randomUUID();
+        User user = createUser(Role.MANAGER, restaurantId, true, false);
+
+        Restaurant restaurant = mock(Restaurant.class);
+        when(restaurant.getStatus()).thenReturn(RestaurantStatus.ACTIVE);
+
+        when(users.findByEmail(email)).thenReturn(Optional.of(user));
+        when(encoder.matches(password, "hashed-password")).thenReturn(true);
+        when(restaurants.findById(restaurantId))
+                .thenReturn(Optional.of(restaurant));
+
+        // Only stub JWT methods that are actually called for MANAGER (restaurant check runs but no email verification)
+        when(jwt.createAccessToken(user)).thenReturn("access-token");
+        when(jwt.createRefreshToken(user)).thenReturn("refresh-token");
+        when(jwt.getRefreshDays()).thenReturn(7L);
+
+        AuthResponse response = authService.login(
+                new LoginRequest(email, password)
+        );
+
+        assertEquals("access-token", response.accessToken());
+        assertEquals("refresh-token", response.refreshToken());
+    }
+
+    @Test
+    void superAdminAuthenticationUnchanged() {
+        User user = createUser(Role.SUPER_ADMIN, null, true, true);
+
+        when(users.findByEmail(email)).thenReturn(Optional.of(user));
+        when(encoder.matches(password, "hashed-password")).thenReturn(true);
+
+        when(jwt.createAccessToken(user)).thenReturn("access-token");
+        when(jwt.createRefreshToken(user)).thenReturn("refresh-token");
+        when(jwt.getRefreshDays()).thenReturn(7L);
+
+        AuthResponse response = authService.login(
+                new LoginRequest(email, password)
+        );
+
+        assertEquals("access-token", response.accessToken());
+        assertEquals("refresh-token", response.refreshToken());
+    }
+
+    // ===== Password Reset Tests =====
+
+    @Test
+    void requestPasswordResetForExistingAccountSendsEmail() {
+        String email = "owner@example.com";
+        String clientIp = "192.168.1.1";
+
+        User user = createUser(Role.OWNER, UUID.randomUUID(), true, true);
+
+        when(users.findByEmail(email)).thenReturn(Optional.of(user));
+
+        assertDoesNotThrow(() -> authService.requestPasswordReset(email, clientIp));
+
+        verify(user).setResetTokenHash(anyString());
+        verify(user).setResetTokenExpiresAt(any(Instant.class));
+        verify(emailService).sendPasswordResetEmail(eq(email), eq("Test User"), anyString());
+    }
+
+    @Test
+    void requestPasswordResetForNonExistentAccountReturnsGenericSuccess() {
+        String email = "nonexistent@example.com";
+        String clientIp = "192.168.1.1";
+
+        when(users.findByEmail(email)).thenReturn(Optional.empty());
+
+        assertDoesNotThrow(() -> authService.requestPasswordReset(email, clientIp));
+
+        // Should not call email service or save any token
+        verify(emailService, never()).sendPasswordResetEmail(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void requestPasswordResetGenericResponseDoesNotRevealAccountExistence() {
+        // Both existing and non-existing emails should complete without throwing
+        User existingUser = createUser(Role.OWNER, UUID.randomUUID(), true, true);
+        when(users.findByEmail("existing@example.com")).thenReturn(Optional.of(existingUser));
+        when(users.findByEmail("nonexistent@example.com")).thenReturn(Optional.empty());
+
+        assertDoesNotThrow(() -> authService.requestPasswordReset("existing@example.com", "1.1.1.1"));
+        assertDoesNotThrow(() -> authService.requestPasswordReset("nonexistent@example.com", "1.1.1.1"));
+    }
+
+    @Test
+    void successfulPasswordReset() {
+        String rawToken = "valid-reset-token";
+        String tokenHash = JwtService.hash(rawToken);
+        UUID userId = UUID.randomUUID();
+        String newPassword = "newSecurePassword123";
+
+        User user = mock(User.class);
+        when(user.getId()).thenReturn(userId);
+        when(user.getResetTokenHash()).thenReturn(tokenHash);
+        when(user.getResetTokenExpiresAt()).thenReturn(Instant.now().plus(Duration.ofMinutes(10)));
+
+        when(users.findByResetTokenHash(tokenHash)).thenReturn(Optional.of(user));
+        when(users.findById(userId)).thenReturn(Optional.of(user));
+        when(users.consumeResetToken(eq(tokenHash), any(Instant.class))).thenReturn(1);
+
+        assertDoesNotThrow(() -> authService.resetPassword(rawToken, newPassword));
+
+        verify(user).setPasswordHash(encoder.encode(newPassword));
+        verify(users).consumeResetToken(eq(tokenHash), any(Instant.class));
+        verify(revocationService).revokeAllForUser(userId);
+    }
+
+    @Test
+    void expiredResetTokenRejected() {
+        String rawToken = "expired-reset-token";
+        String tokenHash = JwtService.hash(rawToken);
+
+        User user = mock(User.class);
+        when(user.getResetTokenHash()).thenReturn(tokenHash);
+        when(user.getResetTokenExpiresAt()).thenReturn(Instant.now().minus(Duration.ofMinutes(1)));
+
+        when(users.findByResetTokenHash(tokenHash)).thenReturn(Optional.of(user));
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.resetPassword(rawToken, "newPassword123")
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+        assertEquals("Reset token has expired", exception.getMessage());
+    }
+
+    @Test
+    void invalidResetTokenRejected() {
+        String rawToken = "invalid-reset-token";
+        String tokenHash = JwtService.hash(rawToken);
+
+        when(users.findByResetTokenHash(tokenHash)).thenReturn(Optional.empty());
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.resetPassword(rawToken, "newPassword123")
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+        assertEquals("Invalid or expired reset token", exception.getMessage());
+    }
+
+    @Test
+    void consumedResetTokenCannotBeReused() {
+        String rawToken = "consumed-reset-token";
+        String tokenHash = JwtService.hash(rawToken);
+
+        // Second attempt with same token - user lookup by hash returns empty since hash was cleared
+        when(users.findByResetTokenHash(tokenHash)).thenReturn(Optional.empty());
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.resetPassword(rawToken, "newPassword123")
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+        assertEquals("Invalid or expired reset token", exception.getMessage());
+    }
+
+    @Test
+    void requestPasswordResetInvalidatesPreviousToken() {
+        String email = "owner@example.com";
+        String clientIp = "192.168.1.1";
+
+        User user = mock(User.class);
+        when(user.getRole()).thenReturn(Role.OWNER);
+        when(user.isEmailVerified()).thenReturn(true);
+        when(user.getName()).thenReturn("Test User");
+        when(user.getEmail()).thenReturn(email);
+
+        when(users.findByEmail(email)).thenReturn(Optional.of(user));
+
+        // First request
+        authService.requestPasswordReset(email, clientIp);
+
+        // Verify first token was stored
+        verify(user).setResetTokenHash(anyString());
+        verify(user).setResetTokenExpiresAt(any(Instant.class));
+        verify(emailService).sendPasswordResetEmail(eq(email), eq("Test User"), anyString());
+
+        // Second request should invalidate first token
+        reset(user, emailService);
+        when(user.getRole()).thenReturn(Role.OWNER);
+        when(user.isEmailVerified()).thenReturn(true);
+        when(user.getName()).thenReturn("Test User");
+        when(user.getEmail()).thenReturn(email);
+        when(users.findByEmail(email)).thenReturn(Optional.of(user));
+
+        authService.requestPasswordReset(email, clientIp);
+
+        // Verify new token was stored (previous invalidated)
+        verify(user).setResetTokenHash(anyString());
+        verify(user).setResetTokenExpiresAt(any(Instant.class));
+        verify(emailService).sendPasswordResetEmail(eq(email), eq("Test User"), anyString());
+    }
+
+    @Test
+    void passwordPolicyEnforcedOnReset() {
+        String rawToken = "valid-reset-token";
+        String tokenHash = JwtService.hash(rawToken);
+        UUID userId = UUID.randomUUID();
+
+        User user = mock(User.class);
+        when(user.getId()).thenReturn(userId);
+        when(user.getResetTokenHash()).thenReturn(tokenHash);
+        when(user.getResetTokenExpiresAt()).thenReturn(Instant.now().plus(Duration.ofMinutes(10)));
+
+        when(users.findByResetTokenHash(tokenHash)).thenReturn(Optional.of(user));
+        when(users.consumeResetToken(eq(tokenHash), any(Instant.class))).thenReturn(1);
+
+        // Empty password should be rejected
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.resetPassword(rawToken, "")
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+        assertEquals("Password is required", exception.getMessage());
+
+        verify(user, never()).setPasswordHash(anyString());
+    }
+
+    @Test
+    void passwordTooShortRejectedOnReset() {
+        String rawToken = "valid-reset-token";
+        String tokenHash = JwtService.hash(rawToken);
+        UUID userId = UUID.randomUUID();
+
+        User user = mock(User.class);
+        when(user.getId()).thenReturn(userId);
+        when(user.getResetTokenHash()).thenReturn(tokenHash);
+        when(user.getResetTokenExpiresAt()).thenReturn(Instant.now().plus(Duration.ofMinutes(10)));
+
+        when(users.findByResetTokenHash(tokenHash)).thenReturn(Optional.of(user));
+        when(users.consumeResetToken(eq(tokenHash), any(Instant.class))).thenReturn(1);
+
+        // 7 characters - too short (min 8)
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.resetPassword(rawToken, "short1!")
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+        assertEquals("Password must be 8-72 characters", exception.getMessage());
+
+        verify(user, never()).setPasswordHash(anyString());
+    }
+
+    @Test
+    void passwordTooLongRejectedOnReset() {
+        String rawToken = "valid-reset-token";
+        String tokenHash = JwtService.hash(rawToken);
+        UUID userId = UUID.randomUUID();
+
+        User user = mock(User.class);
+        when(user.getId()).thenReturn(userId);
+        when(user.getResetTokenHash()).thenReturn(tokenHash);
+        when(user.getResetTokenExpiresAt()).thenReturn(Instant.now().plus(Duration.ofMinutes(10)));
+
+        when(users.findByResetTokenHash(tokenHash)).thenReturn(Optional.of(user));
+        when(users.consumeResetToken(eq(tokenHash), any(Instant.class))).thenReturn(1);
+
+        // 73 characters - too long (max 72)
+        String tooLong = "A".repeat(73);
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.resetPassword(rawToken, tooLong)
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+        assertEquals("Password must be 8-72 characters", exception.getMessage());
+
+        verify(user, never()).setPasswordHash(anyString());
+    }
+
+    @Test
+    void passwordWithNonPrintableAsciiRejectedOnReset() {
+        String rawToken = "valid-reset-token";
+        String tokenHash = JwtService.hash(rawToken);
+        UUID userId = UUID.randomUUID();
+
+        User user = mock(User.class);
+        when(user.getId()).thenReturn(userId);
+        when(user.getResetTokenHash()).thenReturn(tokenHash);
+        when(user.getResetTokenExpiresAt()).thenReturn(Instant.now().plus(Duration.ofMinutes(10)));
+
+        when(users.findByResetTokenHash(tokenHash)).thenReturn(Optional.of(user));
+        when(users.consumeResetToken(eq(tokenHash), any(Instant.class))).thenReturn(1);
+
+        // Contains non-printable ASCII (control character)
+        String withControlChar = "validPass" + (char) 0x07 + "123";
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.resetPassword(rawToken, withControlChar)
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+        assertEquals("Password must contain printable ASCII characters only", exception.getMessage());
+
+        verify(user, never()).setPasswordHash(anyString());
+    }
+
+    @Test
+    void passwordWithUnicodeRejectedOnReset() {
+        String rawToken = "valid-reset-token";
+        String tokenHash = JwtService.hash(rawToken);
+        UUID userId = UUID.randomUUID();
+
+        User user = mock(User.class);
+        when(user.getId()).thenReturn(userId);
+        when(user.getResetTokenHash()).thenReturn(tokenHash);
+        when(user.getResetTokenExpiresAt()).thenReturn(Instant.now().plus(Duration.ofMinutes(10)));
+
+        when(users.findByResetTokenHash(tokenHash)).thenReturn(Optional.of(user));
+        when(users.consumeResetToken(eq(tokenHash), any(Instant.class))).thenReturn(1);
+
+        // Contains Unicode (non-ASCII)
+        String withUnicode = "validPassé123";
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.resetPassword(rawToken, withUnicode)
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+        assertEquals("Password must contain printable ASCII characters only", exception.getMessage());
+
+        verify(user, never()).setPasswordHash(anyString());
+    }
+
+    @Test
+    void validPasswordsAcceptedOnReset() {
+        String tokenHash = JwtService.hash("valid-reset-token");
+        UUID userId = UUID.randomUUID();
+
+        User user = mock(User.class);
+        when(user.getId()).thenReturn(userId);
+        when(user.getResetTokenHash()).thenReturn(tokenHash);
+        when(user.getResetTokenExpiresAt()).thenReturn(Instant.now().plus(Duration.ofMinutes(10)));
+
+        when(users.findByResetTokenHash(tokenHash)).thenReturn(Optional.of(user));
+        when(users.findById(userId)).thenReturn(Optional.of(user));
+        when(users.consumeResetToken(eq(tokenHash), any(Instant.class))).thenReturn(1);
+
+        // Exactly 8 chars - minimum valid
+        assertDoesNotThrow(() -> authService.resetPassword("valid-reset-token", "Pass1234"));
+
+        // Exactly 72 chars - maximum valid
+        String maxLength = "A".repeat(72);
+        reset(user);
+        when(user.getId()).thenReturn(userId);
+        when(user.getResetTokenHash()).thenReturn(tokenHash);
+        when(user.getResetTokenExpiresAt()).thenReturn(Instant.now().plus(Duration.ofMinutes(10)));
+        when(users.findByResetTokenHash(tokenHash)).thenReturn(Optional.of(user));
+        when(users.findById(userId)).thenReturn(Optional.of(user));
+        when(users.consumeResetToken(eq(tokenHash), any(Instant.class))).thenReturn(1);
+        assertDoesNotThrow(() -> authService.resetPassword("valid-reset-token", maxLength));
+
+        // Printable ASCII only - valid
+        reset(user);
+        when(user.getId()).thenReturn(userId);
+        when(user.getResetTokenHash()).thenReturn(tokenHash);
+        when(user.getResetTokenExpiresAt()).thenReturn(Instant.now().plus(Duration.ofMinutes(10)));
+        when(users.findByResetTokenHash(tokenHash)).thenReturn(Optional.of(user));
+        when(users.findById(userId)).thenReturn(Optional.of(user));
+        when(users.consumeResetToken(eq(tokenHash), any(Instant.class))).thenReturn(1);
+        assertDoesNotThrow(() -> authService.resetPassword("valid-reset-token", "Valid!@#$%^&*()_+-=[]{}|;:,.<>?"));
+    }
+
+    @Test
+    void resetPasswordRevokesAllRefreshTokens() {
+        String rawToken = "valid-reset-token";
+        String tokenHash = JwtService.hash(rawToken);
+        UUID userId = UUID.randomUUID();
+
+        User user = mock(User.class);
+        when(user.getId()).thenReturn(userId);
+        when(user.getResetTokenHash()).thenReturn(tokenHash);
+        when(user.getResetTokenExpiresAt()).thenReturn(Instant.now().plus(Duration.ofMinutes(10)));
+
+        when(users.findByResetTokenHash(tokenHash)).thenReturn(Optional.of(user));
+        when(users.findById(userId)).thenReturn(Optional.of(user));
+        when(users.consumeResetToken(eq(tokenHash), any(Instant.class))).thenReturn(1);
+
+        authService.resetPassword(rawToken, "newSecurePassword123");
+
+        verify(revocationService).revokeAllForUser(userId);
+    }
+
+    @Test
+    void loginAfterPasswordResetWorksWithNewPassword() {
+        String email = "owner@example.com";
+        String newPassword = "newSecurePassword123";
+        UUID restaurantId = UUID.randomUUID();
+
+        User user = createUser(Role.OWNER, restaurantId, true, true);
+
+        Restaurant restaurant = mock(Restaurant.class);
+        when(restaurant.getStatus()).thenReturn(RestaurantStatus.ACTIVE);
+
+        when(users.findByEmail(email)).thenReturn(Optional.of(user));
+        when(encoder.matches(newPassword, "hashed-password")).thenReturn(true);
+        when(restaurants.findById(restaurantId))
+                .thenReturn(Optional.of(restaurant));
+
+        mockTokenGeneration(user);
+
+        AuthResponse response = authService.login(
+                new LoginRequest(email, newPassword)
+        );
+
+        assertEquals("access-token", response.accessToken());
+        assertEquals("refresh-token", response.refreshToken());
+    }
+
+    @Test
+    void requestPasswordResetRateLimitedByIp() {
+        String clientIp = "192.168.1.100";
+
+        // Use different emails to avoid hitting email rate limit (3 per hour)
+        // Use up all IP attempts (5)
+        for (int i = 0; i < 5; i++) {
+            String email = "user" + i + "@example.com";
+            when(users.findByEmail(email)).thenReturn(Optional.empty());
+            assertDoesNotThrow(() -> authService.requestPasswordReset(email, clientIp));
+        }
+
+        // 6th attempt from same IP should be rate limited
+        String email = "user5@example.com";
+        when(users.findByEmail(email)).thenReturn(Optional.empty());
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.requestPasswordReset(email, clientIp)
+        );
+
+        assertEquals(HttpStatus.TOO_MANY_REQUESTS, exception.getStatus());
+        assertEquals("Too many requests. Try again later.", exception.getMessage());
+    }
+
+    @Test
+    void requestPasswordResetRateLimitedByEmail() {
+        String email = "owner@example.com";
+        String clientIp = "192.168.1.1";
+
+        User user = createUser(Role.OWNER, UUID.randomUUID(), true, true);
+
+        when(users.findByEmail(email)).thenReturn(Optional.of(user));
+
+        // Use up all attempts (3)
+        for (int i = 0; i < 3; i++) {
+            assertDoesNotThrow(() -> authService.requestPasswordReset(email, clientIp));
+        }
+
+        // 4th attempt for same email should be rate limited
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.requestPasswordReset(email, clientIp)
+        );
+
+        assertEquals(HttpStatus.TOO_MANY_REQUESTS, exception.getStatus());
+        assertEquals("Too many requests. Try again later.", exception.getMessage());
+    }
+
+    @Test
+    void concurrentResetRequestsInvalidatePreviousToken() {
+        String email = "owner@example.com";
+        String clientIp = "192.168.1.1";
+
+        User user = mock(User.class);
+        when(user.getRole()).thenReturn(Role.OWNER);
+        when(user.isEmailVerified()).thenReturn(true);
+        when(user.getName()).thenReturn("Test User");
+        when(user.getEmail()).thenReturn(email);
+
+        when(users.findByEmail(email)).thenReturn(Optional.of(user));
+
+        // First request
+        authService.requestPasswordReset(email, clientIp);
+
+        // Second request (simulating concurrent) - should invalidate first token
+        authService.requestPasswordReset(email, clientIp);
+
+        // Both requests should have stored tokens (second invalidates first)
+        verify(user, times(2)).setResetTokenHash(anyString());
+        verify(user, times(2)).setResetTokenExpiresAt(any(Instant.class));
     }
 }

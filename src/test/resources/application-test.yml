@@ -3,6 +3,8 @@ spring:
     url: jdbc:postgresql://localhost:5432/feedback_tx_test
     username: feedback
     password: feedback
+    hikari:
+      maximum-pool-size: 20
 
   jpa:
     hibernate:
@@ -11,6 +13,21 @@ spring:
 
   flyway:
     enabled: true
+
+  mail:
+    host: localhost
+    port: 0
+    username: test
+    password: test
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: false
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
 
 app:
   frontend-base-url: http://localhost:3000
@@ -29,3 +46,16 @@ app:
     quota-timezone: ${AI_QUOTA_TIMEZONE:Asia/Dhaka}
   gemini:
     api-key: disabled
+
+  email:
+    verification-token-expiry-hours: 24
+    resend-rate-limit-attempts: 3
+    resend-rate-limit-window-hours: 1
+    reset-token-expiry-minutes: 30
+    reset-rate-limit-attempts: 3
+    reset-rate-limit-window-hours: 1
+
+  sslcommerz:
+    sandbox: true
+    store-id: test-store-id
+    store-password: test-store-password
