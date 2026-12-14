@@ -1,3 +1,4 @@
+
 package com.spiceroute.feedback.payment;
 
 import java.util.UUID;
@@ -91,6 +92,12 @@ public class PaymentService {
         );
 
         if (existing != null) {
+            // Repeated requests with the same idempotency key must
+            // receive the original FAILED result.
+            if (existing.getStatus() == PaymentStatus.FAILED) {
+                return toResponse(existing);
+            }
+
             if (existing.getStatus() != PaymentStatus.PENDING) {
                 throw new ApiException(
                         HttpStatus.CONFLICT,
@@ -112,7 +119,8 @@ public class PaymentService {
                     pending.getMerchantTransactionId()
             );
 
-            if (refreshed != null && refreshed.getStatus() == PaymentStatus.FAILED) {
+            if (refreshed != null
+                    && refreshed.getStatus() == PaymentStatus.FAILED) {
                 // A failed transaction no longer blocks a new checkout.
             } else {
                 throw new ApiException(
@@ -160,22 +168,17 @@ public class PaymentService {
                     .orElse(null);
 
         if (record == null) {
-            if (sameIdempotencyKey
-                    && !StringUtils.hasText(payment.getGatewayPageUrl())) {
-                return createGatewaySession(payment);
-            }
+    if (sameIdempotencyKey
+            && StringUtils.hasText(payment.getGatewayPageUrl())) {
+        return toResponse(payment);
+    }
 
-            if (sameIdempotencyKey
-                    && StringUtils.hasText(payment.getGatewayPageUrl())) {
-                return toResponse(payment);
-            }
-
-            throw new ApiException(
-                    HttpStatus.CONFLICT,
-                    "A previous checkout is still pending. Retry that checkout before creating another."
-            );
-        }
-
+    throw new ApiException(
+            HttpStatus.CONFLICT,
+            "The previous checkout is awaiting gateway confirmation. "
+                    + "Please try again later or contact support if the issue persists."
+    );
+}
         String gatewayStatus = record.status() == null
                 ? ""
                 : record.status().trim().toUpperCase();
@@ -185,6 +188,7 @@ public class PaymentService {
                     payment.getMerchantTransactionId(),
                     record.status()
             );
+
             return toResponse(workflow.findPaymentByTransactionId(
                     payment.getMerchantTransactionId()
             ));

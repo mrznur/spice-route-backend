@@ -1,5 +1,7 @@
+
 package com.spiceroute.feedback.auth;
 
+import com.spiceroute.feedback.common.ApiException;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
@@ -52,7 +54,7 @@ public class AuthController {
         );
 
         HttpHeaders headers = new HttpHeaders();
-        // Only set cookies if tokens are present (verified accounts)
+
         if (response.accessToken() != null && response.refreshToken() != null) {
             authCookieService.addAuthCookies(
                     headers,
@@ -119,6 +121,41 @@ public class AuthController {
         return ResponseEntity.ok().build();
     }
 
+    @PostMapping("/change-password")
+    public ResponseEntity<Void> changePassword(
+            @Valid @RequestBody ChangePasswordRequest req
+    ) {
+        authService.changePassword(
+                req.currentPassword(),
+                req.newPassword()
+        );
+
+        // Password change revokes all refresh tokens, so clear this browser's cookies too.
+        HttpHeaders headers = new HttpHeaders();
+        authCookieService.clearAuthCookies(headers);
+
+        return ResponseEntity.noContent()
+                .headers(headers)
+                .build();
+    }
+
+    @GetMapping("/sessions")
+    public ResponseEntity<java.util.List<AuthService.SessionInfo>> sessions(
+            @CookieValue(name = "refreshToken", required = false)
+            String refreshToken
+    ) {
+        return ResponseEntity.ok(authService.getActiveSessions(refreshToken));
+    }
+
+    @PostMapping("/sessions/revoke-others")
+    public ResponseEntity<Map<String, Integer>> revokeOtherSessions(
+            @CookieValue(name = "refreshToken", required = false)
+            String refreshToken
+    ) {
+        int revoked = authService.revokeOtherSessions(refreshToken);
+        return ResponseEntity.ok(Map.of("revokedCount", revoked));
+    }
+
     @PostMapping("/refresh")
     public ResponseEntity<AuthResponse.UserInfo> refresh(
             @CookieValue(name = "refreshToken", required = false)
@@ -133,9 +170,24 @@ public class AuthController {
                     .build();
         }
 
-        AuthResponse response = authService.refresh(
-                new RefreshRequest(refreshToken)
-        );
+        final AuthResponse response;
+
+        try {
+            response = authService.refresh(
+                    new RefreshRequest(refreshToken)
+            );
+        } catch (ApiException ex) {
+            if (ex.getStatus() == HttpStatus.UNAUTHORIZED) {
+                HttpHeaders headers = new HttpHeaders();
+                authCookieService.clearAuthCookies(headers);
+
+                return ResponseEntity.status(ex.getStatus())
+                        .headers(headers)
+                        .build();
+            }
+
+            throw ex;
+        }
 
         HttpHeaders headers = new HttpHeaders();
         authCookieService.addAuthCookies(
@@ -166,6 +218,11 @@ public class AuthController {
                 .headers(headers)
                 .build();
     }
+
+    public record ChangePasswordRequest(
+            @NotBlank String currentPassword,
+            @NotBlank String newPassword
+    ) {}
 
     public record VerifyEmailRequest(
             @NotBlank String token
