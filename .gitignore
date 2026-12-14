@@ -5,3 +5,6 @@ target/
 .env.local
 project.md
 *-cookies.txt
+sslcommerz-debug.log
+.kilo/worktrees/
+.env.*

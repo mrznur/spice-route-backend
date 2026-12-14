@@ -26,6 +26,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 
 @ExtendWith(MockitoExtension.class)
 class PaymentServiceTest {
@@ -103,31 +104,32 @@ class PaymentServiceTest {
     }
 
     @Test
-    void retriesSameKeyByCreatingSessionWhenGatewayHasNoRecord() {
-        Payment payment = payment(PaymentStatus.PENDING, null);
-        Payment saved = payment(PaymentStatus.PENDING, GATEWAY_URL);
+void doesNotCreateAnotherSessionWhenSameKeyHasNoGatewayRecord() {
+    Payment payment = payment(PaymentStatus.PENDING, null);
 
-        try (MockedStatic<CurrentUser> currentUser = mockCurrentUser()) {
-            when(workflow.findIdempotentPayment(RESTAURANT_ID, "checkout-1"))
-                    .thenReturn(payment);
-            when(gateway.queryTransaction(TRANSACTION_ID))
-                    .thenReturn(query("DONE", List.of()));
-            when(gateway.createSession(
-                    any(Payment.class), any(), any(), any(), any()
-            )).thenReturn(session());
-            when(workflow.saveGatewayPageUrl(
-                    TRANSACTION_ID, GATEWAY_URL
-            )).thenReturn(saved);
+    try (MockedStatic<CurrentUser> currentUser = mockCurrentUser()) {
+        when(workflow.findIdempotentPayment(RESTAURANT_ID, "checkout-1"))
+                .thenReturn(payment);
+        when(gateway.queryTransaction(TRANSACTION_ID))
+                .thenReturn(query("DONE", List.of()));
 
-            CheckoutResponse response =
-                    service.startGrowthCheckout(request(), "checkout-1");
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> service.startGrowthCheckout(request(), "checkout-1")
+        );
 
-            assertEquals(GATEWAY_URL, response.gatewayPageUrl());
-            verify(workflow).saveGatewayPageUrl(
-                    TRANSACTION_ID, GATEWAY_URL
-            );
-        }
+        assertEquals(HttpStatus.CONFLICT, exception.getStatus());
+
+        verify(gateway, never())
+                .createSession(any(), any(), any(), any(), any());
+
+        verify(workflow, never())
+                .saveGatewayPageUrl(any(), any());
+
+        verify(workflow, never())
+                .markGatewayFailed(any(), any());
     }
+}
 
     @Test
     void returnsExistingGatewayUrlWhenSameKeyHasNoGatewayRecord() {
