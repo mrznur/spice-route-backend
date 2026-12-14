@@ -52,8 +52,7 @@ public class AiSummaryTransactionService {
     }
 
     /**
-     * Serializes quota reservations for a restaurant.
-     * The transaction commits before this method returns.
+     * Backward-compatible reservation method.
      */
     @Transactional
     public ReservationResult reserveQuota(
@@ -63,19 +62,44 @@ public class AiSummaryTransactionService {
             LocalDate dateTo,
             String inputHash
     ) {
+        return reserveQuota(
+                restaurantId,
+                branchId,
+                dateFrom,
+                dateTo,
+                inputHash,
+                false
+        );
+    }
+
+    /**
+     * Reserves quota and optionally bypasses the cached summary.
+     * The transaction commits before this method returns.
+     */
+    @Transactional
+    public ReservationResult reserveQuota(
+            UUID restaurantId,
+            UUID branchId,
+            LocalDate dateFrom,
+            LocalDate dateTo,
+            String inputHash,
+            boolean forceRegenerate
+    ) {
         usageLogService.lockRestaurant(restaurantId);
 
-        Optional<AiSummary> cached = summaries
-                .findByRestaurantIdAndBranchIdAndDateFromAndDateToAndInputHash(
-                        restaurantId,
-                        branchId,
-                        dateFrom,
-                        dateTo,
-                        inputHash
-                );
+        if (!forceRegenerate) {
+            Optional<AiSummary> cached = summaries
+                    .findByRestaurantIdAndBranchIdAndDateFromAndDateToAndInputHash(
+                            restaurantId,
+                            branchId,
+                            dateFrom,
+                            dateTo,
+                            inputHash
+                    );
 
-        if (cached.isPresent()) {
-            return new ReservationResult(cached.get(), null);
+            if (cached.isPresent()) {
+                return new ReservationResult(cached.get(), null);
+            }
         }
 
         LocalDate today = LocalDate.now(quotaZone);
@@ -116,9 +140,6 @@ public class AiSummaryTransactionService {
     /**
      * Saves the summary and completes its quota reservation
      * in the same database transaction.
-     *
-     * Both the reservation and branch must belong to the
-     * restaurant recorded on the summary.
      */
     @Transactional
     public AiSummary completeReservation(
@@ -162,8 +183,21 @@ public class AiSummaryTransactionService {
             );
         }
 
-        // All ownership checks happen before summary persistence.
-        AiSummary savedSummary = summaries.saveAndFlush(summary);
+        AiSummary savedSummary = summaries
+        .findByRestaurantIdAndBranchIdAndDateFromAndDateToAndInputHash(
+                restaurantId,
+                summary.getBranchId(),
+                summary.getDateFrom(),
+                summary.getDateTo(),
+                summary.getInputHash()
+        )
+        .map(existing -> {
+            existing.setCommentCount(summary.getCommentCount());
+            existing.setResult(summary.getResult());
+            existing.setStatus(summary.getStatus());
+            return summaries.saveAndFlush(existing);
+        })
+        .orElseGet(() -> summaries.saveAndFlush(summary));
 
         reservation.setSummaryId(savedSummary.getId());
         reservation.setInputTokens(inputTokens);
@@ -178,10 +212,6 @@ public class AiSummaryTransactionService {
     /**
      * Marks a reservation as failed only when it belongs
      * to the supplied restaurant.
-     *
-     * This is a separate transaction from summary completion,
-     * allowing the failure status to commit after a failed
-     * completion transaction has rolled back.
      */
     @Transactional
     public void failReservation(
