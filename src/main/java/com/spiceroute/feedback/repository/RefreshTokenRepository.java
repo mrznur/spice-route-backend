@@ -1,7 +1,7 @@
-
 package com.spiceroute.feedback.repository;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -16,6 +16,21 @@ public interface RefreshTokenRepository
         extends JpaRepository<RefreshToken, UUID> {
 
     Optional<RefreshToken> findByTokenHash(String tokenHash);
+
+    /**
+     * Find unused, unexpired refresh tokens for a user's active sessions.
+     */
+    @Query("""
+        SELECT t FROM RefreshToken t
+        WHERE t.userId = :userId
+          AND t.used = false
+          AND t.expiresAt > :now
+        ORDER BY t.createdAt DESC
+        """)
+    List<RefreshToken> findActiveSessionsByUserId(
+            @Param("userId") UUID userId,
+            @Param("now") Instant now
+    );
 
     /**
      * Delete tokens that expired before the given cutoff.
@@ -35,6 +50,24 @@ public interface RefreshTokenRepository
           AND t.used = false
         """)
     void revokeAllForUser(@Param("userId") UUID userId);
+
+    /**
+     * Revoke all active sessions except the current refresh token.
+     */
+    @Modifying
+    @Query("""
+        UPDATE RefreshToken t
+        SET t.used = true
+        WHERE t.userId = :userId
+          AND t.tokenHash <> :currentTokenHash
+          AND t.used = false
+          AND t.expiresAt > :now
+        """)
+    int revokeOtherSessions(
+            @Param("userId") UUID userId,
+            @Param("currentTokenHash") String currentTokenHash,
+            @Param("now") Instant now
+    );
 
     /**
      * Atomically consume a refresh token only if it has not already been used.

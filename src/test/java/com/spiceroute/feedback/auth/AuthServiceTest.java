@@ -11,12 +11,14 @@ import com.spiceroute.feedback.email.EmailService;
 import com.spiceroute.feedback.repository.RefreshTokenRepository;
 import com.spiceroute.feedback.repository.RestaurantRepository;
 import com.spiceroute.feedback.repository.UserRepository;
+import com.spiceroute.feedback.security.AuthPrincipal;
 import com.spiceroute.feedback.security.JwtService;
 import com.spiceroute.feedback.subscription.SubscriptionService;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -26,6 +28,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.quality.Strictness;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.Duration;
@@ -35,6 +39,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
@@ -516,6 +521,123 @@ class AuthServiceTest {
      * Stubs that are role-specific (not used for all roles) are marked lenient
      * to avoid UnnecessaryStubbingException in tests where they aren't invoked.
      */
+
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
+
+    private void authenticateAs(UUID userId) {
+        AuthPrincipal principal = new AuthPrincipal(
+                userId,
+                "owner@example.com",
+                Role.OWNER,
+                UUID.randomUUID()
+        );
+
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(principal, null)
+        );
+    }
+
+    @Test
+    void changePasswordUpdatesHashAndRevokesAllRefreshTokens() {
+        UUID userId = UUID.randomUUID();
+        User user = mock(User.class);
+
+        authenticateAs(userId);
+        when(users.findById(userId)).thenReturn(Optional.of(user));
+        when(user.getPasswordHash()).thenReturn("old-hash");
+        when(encoder.matches("Current123!", "old-hash")).thenReturn(true);
+        when(encoder.matches("NewPassword123!", "old-hash")).thenReturn(false);
+        when(encoder.encode("NewPassword123!")).thenReturn("new-hash");
+
+        assertDoesNotThrow(
+                () -> authService.changePassword("Current123!", "NewPassword123!")
+        );
+
+        verify(user).setPasswordHash("new-hash");
+        verify(revocationService).revokeAllForUser(userId);
+    }
+
+    @Test
+    void changePasswordRejectsIncorrectCurrentPassword() {
+        UUID userId = UUID.randomUUID();
+        User user = mock(User.class);
+
+        authenticateAs(userId);
+        when(users.findById(userId)).thenReturn(Optional.of(user));
+        when(user.getPasswordHash()).thenReturn("old-hash");
+        when(encoder.matches("WrongPassword123!", "old-hash")).thenReturn(false);
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.changePassword(
+                        "WrongPassword123!",
+                        "NewPassword123!"
+                )
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+        assertEquals("Current password is incorrect", exception.getMessage());
+        verify(user, never()).setPasswordHash(anyString());
+        verifyNoInteractions(revocationService);
+    }
+
+    @Test
+    void changePasswordRejectsReusingCurrentPassword() {
+        UUID userId = UUID.randomUUID();
+        User user = mock(User.class);
+
+        authenticateAs(userId);
+        when(users.findById(userId)).thenReturn(Optional.of(user));
+        when(user.getPasswordHash()).thenReturn("old-hash");
+        when(encoder.matches("Current123!", "old-hash")).thenReturn(true);
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.changePassword(
+                        "Current123!",
+                        "Current123!"
+                )
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+        assertEquals(
+                "New password must be different from current password",
+                exception.getMessage()
+        );
+        verify(user, never()).setPasswordHash(anyString());
+        verifyNoInteractions(revocationService);
+    }
+
+    @Test
+    void changePasswordRejectsNonAsciiPassword() {
+        UUID userId = UUID.randomUUID();
+        User user = mock(User.class);
+
+        authenticateAs(userId);
+        when(users.findById(userId)).thenReturn(Optional.of(user));
+        when(user.getPasswordHash()).thenReturn("old-hash");
+        when(encoder.matches("Current123!", "old-hash")).thenReturn(true);
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.changePassword(
+                        "Current123!",
+                        "validPassé123"
+                )
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+        assertEquals(
+                "Password must contain printable ASCII characters only",
+                exception.getMessage()
+        );
+        verify(user, never()).setPasswordHash(anyString());
+        verifyNoInteractions(revocationService);
+    }
+
     private User createUser(
             Role role,
             UUID restaurantId,
@@ -832,7 +954,6 @@ class AuthServiceTest {
         assertDoesNotThrow(() -> authService.verifyEmail(rawToken));
 
         verify(user).setEmailVerified(true);
-        // Token hash and expiry are kept for idempotent verification (not cleared)
         verify(user, never()).setVerificationTokenHash(null);
         verify(user, never()).setVerificationTokenExpiresAt(null);
     }
@@ -973,43 +1094,56 @@ class AuthServiceTest {
     }
 
     @Test
-    void resendVerificationForVerifiedUserRejected() {
-        String email = "owner@example.com";
+void resendVerificationForVerifiedUserDoesNothing() {
+    String email = "owner@example.com";
 
-        User user = mock(User.class);
-        when(user.getRole()).thenReturn(Role.OWNER);
-        when(user.isEmailVerified()).thenReturn(true);
+    User user = mock(User.class);
+    when(user.getRole()).thenReturn(Role.OWNER);
+    when(user.isEmailVerified()).thenReturn(true);
 
-        when(users.findByEmail(email)).thenReturn(Optional.of(user));
+    when(users.findByEmail(email)).thenReturn(Optional.of(user));
 
-        ApiException exception = assertThrows(
-                ApiException.class,
-                () -> authService.resendVerificationEmail(email)
-        );
+    ApiException exception = assertThrows(
+            ApiException.class,
+            () -> authService.resendVerificationEmail(email)
+    );
 
-        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
-        assertEquals("Email is already verified", exception.getMessage());
-    }
+    assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+    assertEquals("Email is already verified", exception.getMessage());
 
-    @Test
-    void resendVerificationForNonOwnerRejected() {
-        String email = "manager@example.com";
+    verify(emailService, never())
+            .sendVerificationEmail(anyString(), anyString(), anyString());
+    verify(user, never()).setVerificationTokenHash(anyString());
+}
 
-        User user = mock(User.class);
-        lenient().when(user.getRole()).thenReturn(Role.MANAGER);
-        lenient().when(user.isEmailVerified()).thenReturn(false);
+@Test
+void resendVerificationForNonOwnerDoesNothing() {
+    String email = "manager@example.com";
 
-        when(users.findByEmail(email)).thenReturn(Optional.of(user));
+    User user = mock(User.class);
+    when(user.getRole()).thenReturn(Role.MANAGER);
+    when(user.isEmailVerified()).thenReturn(false);
 
-        ApiException exception = assertThrows(
-                ApiException.class,
-                () -> authService.resendVerificationEmail(email)
-        );
+    when(users.findByEmail(email)).thenReturn(Optional.of(user));
 
-        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
-        assertEquals("Verification resend is only available for owner accounts", exception.getMessage());
-    }
+    assertDoesNotThrow(() -> authService.resendVerificationEmail(email));
 
+    verify(emailService, never())
+            .sendVerificationEmail(anyString(), anyString(), anyString());
+    verify(user, never()).setVerificationTokenHash(anyString());
+}
+
+@Test
+void resendVerificationForUnknownEmailDoesNothing() {
+    String email = "unknown@example.com";
+
+    when(users.findByEmail(email)).thenReturn(Optional.empty());
+
+    assertDoesNotThrow(() -> authService.resendVerificationEmail(email));
+
+    verify(emailService, never())
+            .sendVerificationEmail(anyString(), anyString(), anyString());
+}
     @Test
     void verifiedOwnerLoginSuccess() {
         UUID restaurantId = UUID.randomUUID();

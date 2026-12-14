@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -25,6 +26,7 @@ import com.spiceroute.feedback.repository.RefreshTokenRepository;
 import com.spiceroute.feedback.repository.RestaurantRepository;
 import com.spiceroute.feedback.repository.UserRepository;
 import com.spiceroute.feedback.security.JwtService;
+import com.spiceroute.feedback.security.CurrentUser;
 import com.spiceroute.feedback.subscription.SubscriptionService;
 
 import io.jsonwebtoken.Claims;
@@ -217,49 +219,48 @@ public class AuthService {
             );
         }
 
-        // Mark as verified (keep token hash for idempotent verification)
+        // Mark as verified while retaining the token hash until expiry.
+        // This allows subsequent attempts with the same token to return
+        // the explicit "Email is already verified" response.
         user.setEmailVerified(true);
     }
 
     @Transactional
-    public void resendVerificationEmail(String email) {
-        String normalizedEmail = email.trim().toLowerCase();
+public void resendVerificationEmail(String email) {
+    String normalizedEmail = email.trim().toLowerCase();
 
-        String rateLimitKey = "resend-verification:" + normalizedEmail;
+    String rateLimitKey = "resend-verification:" + normalizedEmail;
 
-        if (!limiter.tryAcquire(rateLimitKey, resendMaxAttempts, resendWindow)) {
-            throw new ApiException(
-                    HttpStatus.TOO_MANY_REQUESTS,
-                    "Too many resend attempts. Try again later."
-            );
-        }
-
-        User user = users.findByEmail(normalizedEmail)
-                .orElseThrow(() -> new ApiException(
-                        HttpStatus.NOT_FOUND,
-                        "User not found"
-                ));
-
-        if (user.getRole() != Role.OWNER) {
-            throw new ApiException(
-                    HttpStatus.BAD_REQUEST,
-                    "Verification resend is only available for owner accounts"
-            );
-        }
-
-        if (user.isEmailVerified()) {
-            throw new ApiException(
-                    HttpStatus.BAD_REQUEST,
-                    "Email is already verified"
-            );
-        }
-
-        // Invalidate previous token by generating a new one
-        String rawToken = generateVerificationToken();
-        storeVerificationToken(user, rawToken);
-        sendVerificationEmail(user, rawToken);
+    if (!limiter.tryAcquire(rateLimitKey, resendMaxAttempts, resendWindow)) {
+        throw new ApiException(
+                HttpStatus.TOO_MANY_REQUESTS,
+                "Too many resend attempts. Try again later."
+        );
     }
 
+    Optional<User> userOptional = users.findByEmail(normalizedEmail);
+
+    if (userOptional.isEmpty()) {
+        return;
+    }
+
+    User user = userOptional.get();
+
+    if (user.getRole() != Role.OWNER) {
+        return;
+    }
+
+    if (user.isEmailVerified()) {
+        throw new ApiException(
+                HttpStatus.BAD_REQUEST,
+                "Email is already verified"
+        );
+    }
+
+    String rawToken = generateVerificationToken();
+    storeVerificationToken(user, rawToken);
+    sendVerificationEmail(user, rawToken);
+}
     @Transactional
     public void requestPasswordReset(String email, String clientIp) {
         String normalizedEmail = email.trim().toLowerCase();
@@ -296,6 +297,64 @@ public class AuthService {
             sendPasswordResetEmail(user, rawToken);
         }
         // Always return success (generic response)
+    }
+
+    @Transactional
+    public void changePassword(String currentPassword, String newPassword) {
+        UUID userId = CurrentUser.get().userId();
+
+        User user = users.findById(userId)
+                .orElseThrow(() -> new ApiException(
+                        HttpStatus.UNAUTHORIZED,
+                        "User not found"
+                ));
+
+        if (currentPassword == null || currentPassword.isBlank()) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "Current password is required"
+            );
+        }
+
+        if (!encoder.matches(currentPassword, user.getPasswordHash())) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "Current password is incorrect"
+            );
+        }
+
+        if (newPassword == null || newPassword.isBlank()) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "Password is required"
+            );
+        }
+
+        if (newPassword.length() < 8 || newPassword.length() > 72) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "Password must be 8-72 characters"
+            );
+        }
+
+        if (!newPassword.matches("^[\\x20-\\x7E]+$")) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "Password must contain printable ASCII characters only"
+            );
+        }
+
+        if (encoder.matches(newPassword, user.getPasswordHash())) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "New password must be different from current password"
+            );
+        }
+
+        user.setPasswordHash(encoder.encode(newPassword));
+
+        // Invalidate every existing refresh-token session.
+        revocationService.revokeAllForUser(userId);
     }
 
     @Transactional
@@ -460,6 +519,92 @@ public class AuthService {
             // Invalid or expired tokens cannot maintain a session.
         }
     }
+
+    /**
+     * Return active refresh-token sessions for the authenticated user.
+     */
+    @Transactional(readOnly = true)
+    public List<SessionInfo> getActiveSessions(String rawRefreshToken) {
+        UUID userId = CurrentUser.get().userId();
+        RefreshToken current = requireCurrentRefreshToken(rawRefreshToken);
+        Instant now = Instant.now();
+
+        return refreshTokens.findActiveSessionsByUserId(userId, now)
+                .stream()
+                .map(token -> new SessionInfo(
+                        token.getId(),
+                        token.getCreatedAt(),
+                        token.getExpiresAt(),
+                        token.getId().equals(current.getId())
+                ))
+                .toList();
+    }
+
+    /**
+     * Revoke all active refresh-token sessions except the current browser.
+     */
+    @Transactional
+    public int revokeOtherSessions(String rawRefreshToken) {
+        UUID userId = CurrentUser.get().userId();
+        RefreshToken current = requireCurrentRefreshToken(rawRefreshToken);
+
+        return refreshTokens.revokeOtherSessions(
+                userId,
+                current.getTokenHash(),
+                Instant.now()
+        );
+    }
+
+    private RefreshToken requireCurrentRefreshToken(String rawRefreshToken) {
+        if (rawRefreshToken == null || rawRefreshToken.isBlank()) {
+            throw new ApiException(
+                    HttpStatus.UNAUTHORIZED,
+                    "Current refresh session is missing"
+            );
+        }
+
+        try {
+            Claims claims = jwt.parse(rawRefreshToken);
+
+            if (!"refresh".equals(claims.get("typ", String.class))) {
+                throw new ApiException(
+                        HttpStatus.UNAUTHORIZED,
+                        "Invalid refresh session"
+                );
+            }
+        } catch (JwtException | IllegalArgumentException ex) {
+            throw new ApiException(
+                    HttpStatus.UNAUTHORIZED,
+                    "Invalid or expired refresh session"
+            );
+        }
+
+        String hash = JwtService.hash(rawRefreshToken);
+
+        RefreshToken stored = refreshTokens.findByTokenHash(hash)
+                .orElseThrow(() -> new ApiException(
+                        HttpStatus.UNAUTHORIZED,
+                        "Refresh session not recognised"
+                ));
+
+        if (!stored.getUserId().equals(CurrentUser.get().userId())
+                || stored.isUsed()
+                || !stored.getExpiresAt().isAfter(Instant.now())) {
+            throw new ApiException(
+                    HttpStatus.UNAUTHORIZED,
+                    "Current refresh session is no longer active"
+            );
+        }
+
+        return stored;
+    }
+
+    public record SessionInfo(
+            UUID id,
+            Instant createdAt,
+            Instant expiresAt,
+            boolean current
+    ) {}
 
     private void assertCanSignIn(User user) {
         if (!user.isActive()) {

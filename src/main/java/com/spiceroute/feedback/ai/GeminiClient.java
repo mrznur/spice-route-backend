@@ -1,4 +1,3 @@
-
 package com.spiceroute.feedback.ai;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -18,9 +17,15 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 
 @Component
-public class GeminiClient {
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(
+        name = "app.ai.provider",
+        havingValue = "gemini",
+        matchIfMissing = true
+)
+public class GeminiClient implements AiProvider {
 
     private static final Logger log = LoggerFactory.getLogger(GeminiClient.class);
+
     private static final String BASE =
             "https://generativelanguage.googleapis.com/v1beta/models/";
 
@@ -34,21 +39,23 @@ public class GeminiClient {
             @Value("${app.gemini.api-key}") String apiKey,
             @Value("${app.gemini.model:gemini-flash-lite-latest}") String model,
             @Value("${app.gemini.timeout-seconds:20}") int timeoutSeconds) {
+
         this.apiKey = apiKey;
         this.model = model;
         this.timeout = Duration.ofSeconds(timeoutSeconds);
+
         this.http = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(5))
                 .build();
 
         if ("disabled".equals(apiKey)) {
-            log.warn("GEMINI_API_KEY is not set — AI summary feature will return 503 until configured.");
+            log.warn("GEMINI_API_KEY is not set — Gemini AI provider is disabled.");
         }
     }
 
-    public record GeminiResult(String text, int inputTokens, int outputTokens) {}
+    @Override
+    public AiGenerationResult generate(String prompt) {
 
-    public GeminiResult generate(String prompt) {
         if ("disabled".equals(apiKey)) {
             throw new ApiException(
                     HttpStatus.SERVICE_UNAVAILABLE,
@@ -59,6 +66,7 @@ public class GeminiClient {
         String url = BASE + model + ":generateContent?key=" + apiKey;
 
         String escapedPrompt;
+
         try {
             escapedPrompt = mapper.writeValueAsString(prompt);
         } catch (Exception ex) {
@@ -150,7 +158,7 @@ public class GeminiClient {
             int inputTokens = usage.path("promptTokenCount").asInt(0);
             int outputTokens = usage.path("candidatesTokenCount").asInt(0);
 
-            return new GeminiResult(text, inputTokens, outputTokens);
+            return new AiGenerationResult(text, inputTokens, outputTokens);
 
         } catch (Exception ex) {
             log.error(

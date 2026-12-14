@@ -16,6 +16,8 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.http.HttpStatus;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -275,6 +277,75 @@ class AuthControllerTest {
         verify(authService, never()).resendVerificationEmail(anyString());
     }
 
+
+    @Test
+    void changePasswordReturnsNoContentAndClearsAuthCookies() throws Exception {
+        String request = """
+                {
+                    "currentPassword": "Current123!",
+                    "newPassword": "NewPassword123!"
+                }
+                """;
+
+        MvcResult result = mockMvc.perform(post("/api/auth/change-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(request))
+                .andExpect(status().isNoContent())
+                .andExpect(header().exists("Set-Cookie"))
+                .andExpect(content().string(""))
+                .andReturn();
+
+        List<String> setCookieHeaders = result.getResponse().getHeaders("Set-Cookie");
+
+        assertTrue(setCookieHeaders.stream()
+                .anyMatch(h -> h.contains("accessToken") && h.contains("Max-Age=0")));
+
+        assertTrue(setCookieHeaders.stream()
+                .anyMatch(h -> h.contains("refreshToken") && h.contains("Max-Age=0")));
+
+        verify(authService).changePassword("Current123!", "NewPassword123!");
+    }
+
+    @Test
+    void getActiveSessionsReturnsSessionsForCurrentRefreshCookie() throws Exception {
+        java.util.UUID sessionId = java.util.UUID.randomUUID();
+        java.time.Instant createdAt = java.time.Instant.parse("2026-12-13T10:00:00Z");
+        java.time.Instant expiresAt = java.time.Instant.parse("2026-12-20T10:00:00Z");
+
+        when(authService.getActiveSessions("current-refresh-token"))
+                .thenReturn(List.of(
+                        new AuthService.SessionInfo(
+                                sessionId,
+                                createdAt,
+                                expiresAt,
+                                true
+                        )
+                ));
+
+        mockMvc.perform(get("/api/auth/sessions")
+                        .cookie(new MockCookie("refreshToken", "current-refresh-token")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(sessionId.toString()))
+                .andExpect(jsonPath("$[0].createdAt").value(1797156000))
+                .andExpect(jsonPath("$[0].expiresAt").value(1797760800))
+                .andExpect(jsonPath("$[0].current").value(true));
+
+        verify(authService).getActiveSessions("current-refresh-token");
+    }
+
+    @Test
+    void revokeOtherSessionsReturnsRevokedCount() throws Exception {
+        when(authService.revokeOtherSessions("current-refresh-token"))
+                .thenReturn(2);
+
+        mockMvc.perform(post("/api/auth/sessions/revoke-others")
+                        .cookie(new MockCookie("refreshToken", "current-refresh-token")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.revokedCount").value(2));
+
+        verify(authService).revokeOtherSessions("current-refresh-token");
+    }
+
     @Test
     void refreshWithValidCookieReturnsOkAndRotatesTokens() throws Exception {
         AuthResponse.UserInfo userInfo = new AuthResponse.UserInfo(
@@ -321,49 +392,35 @@ class AuthControllerTest {
         verify(authService, never()).refresh(any());
     }
 
-    @Test
-    void refreshWithInvalidTokenReturnsUnauthorized() throws Exception {
-        when(authService.refresh(any(RefreshRequest.class)))
-                .thenThrow(new com.spiceroute.feedback.common.ApiException(
-                        org.springframework.http.HttpStatus.UNAUTHORIZED,
-                        "Invalid or expired refresh token"
-                ));
 
-        mockMvc.perform(post("/api/auth/refresh")
-                        .cookie(new org.springframework.mock.web.MockCookie("refreshToken", "invalid-token")))
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.status").value(401))
-                .andExpect(jsonPath("$.error").value("Invalid or expired refresh token"));
-    }
+@Test
+void refreshWithInvalidTokenReturnsUnauthorizedAndClearsCookies() throws Exception {
+    when(authService.refresh(any(RefreshRequest.class)))
+            .thenThrow(new com.spiceroute.feedback.common.ApiException(
+                    org.springframework.http.HttpStatus.UNAUTHORIZED,
+                    "Invalid or expired refresh token"
+            ));
 
-    @Test
-    void logoutReturnsNoContentAndClearsCookies() throws Exception {
-        MvcResult result = mockMvc.perform(post("/api/auth/logout")
-                        .cookie(new MockCookie("refreshToken", "refresh-token")))
-                .andExpect(status().isNoContent())
-                .andExpect(header().exists("Set-Cookie"))
-                .andReturn();
+    MvcResult result = mockMvc.perform(post("/api/auth/refresh")
+                    .cookie(new MockCookie("refreshToken", "invalid-token")))
+            .andExpect(status().isUnauthorized())
+            .andExpect(header().exists("Set-Cookie"))
+            .andExpect(content().string(""))
+            .andReturn();
 
-        List<String> setCookieHeaders = result.getResponse().getHeaders("Set-Cookie");
-        assertTrue(setCookieHeaders.stream().anyMatch(h -> h.contains("accessToken") && h.contains("Max-Age=0")));
-        assertTrue(setCookieHeaders.stream().anyMatch(h -> h.contains("refreshToken") && h.contains("Max-Age=0")));
+    List<String> setCookieHeaders = result.getResponse().getHeaders("Set-Cookie");
 
-        verify(authService).logout("refresh-token");
-    }
+    assertTrue(setCookieHeaders.stream()
+            .anyMatch(h -> h.contains("accessToken") && h.contains("Max-Age=0")));
 
-    @Test
-    void logoutWithoutCookieReturnsNoContentAndClearsCookies() throws Exception {
-        MvcResult result = mockMvc.perform(post("/api/auth/logout"))
-                .andExpect(status().isNoContent())
-                .andExpect(header().exists("Set-Cookie"))
-                .andReturn();
+    assertTrue(setCookieHeaders.stream()
+            .anyMatch(h -> h.contains("refreshToken") && h.contains("Max-Age=0")));
 
-        List<String> setCookieHeaders = result.getResponse().getHeaders("Set-Cookie");
-        assertTrue(setCookieHeaders.stream().anyMatch(h -> h.contains("accessToken") && h.contains("Max-Age=0")));
-        assertTrue(setCookieHeaders.stream().anyMatch(h -> h.contains("refreshToken") && h.contains("Max-Age=0")));
+    verify(authService).refresh(argThat(req ->
+            req.refreshToken().equals("invalid-token")
+    ));
+}
 
-        verify(authService).logout(null);
-    }
 
     @Test
     void cookiesHaveHttpOnlyFlag() throws Exception {

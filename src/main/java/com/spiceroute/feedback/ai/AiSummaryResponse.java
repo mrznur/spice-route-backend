@@ -1,3 +1,4 @@
+
 package com.spiceroute.feedback.ai;
 
 import java.time.Instant;
@@ -5,10 +6,6 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
-/**
- * Returned to the frontend after a successful AI analysis.
- * All findings come directly from the AI response — never calculated frontend-side.
- */
 public record AiSummaryResponse(
         UUID summaryId,
         UUID branchId,
@@ -18,16 +15,69 @@ public record AiSummaryResponse(
         boolean cached,
         Instant generatedAt,
 
-        // AI-generated fields
-        String overallSentiment,          // "positive" | "mixed" | "negative"
+        // Existing fields — retained for compatibility.
+        String overallSentiment,
         List<Finding> praises,
-        List<Finding> complaints,
+        List<ComplaintFinding> complaints,
         List<String> recurringIssues,
-        List<String> suggestions
+        List<String> suggestions,
+
+        // Expanded report.
+        String executiveOverview,
+        SentimentAnalysis sentimentAnalysis,
+        List<RootCause> rootCauseAnalysis,
+        CategoryInsights categoryInsights,
+        List<ActionPlanItem> actionPlan,
+        List<BusinessOpportunity> businessOpportunities,
+        List<String> dataLimitations
 ) {
+
     public record Finding(
             String finding,
             int mentionCount,
-            List<String> examples           // actual quotes from the comments, PII already stripped
+            List<String> examples
+    ) {}
+
+    public record ComplaintFinding(
+            String finding,
+            int mentionCount,
+            List<String> examples,
+            String severity
+    ) {}
+
+    public record SentimentAnalysis(
+            List<String> positive,
+            List<String> neutral,
+            List<String> negative
+    ) {}
+
+    public record RootCause(
+            String issue,
+            String evidence,
+            String possibleCause,
+            String confidence
+    ) {}
+
+    public record CategoryInsights(
+            List<Finding> foodAndMenu,
+            List<Finding> service,
+            List<Finding> pricingAndValue,
+            List<Finding> ambienceAndCleanliness
+    ) {}
+
+    public record ActionPlanItem(
+            String title,
+            String problem,
+            String evidence,
+            String recommendedAction,
+            String priority,
+            String expectedOutcome,
+            String confidence
+    ) {}
+
+    public record BusinessOpportunity(
+            String opportunity,
+            String reason,
+            String suggestedAction
     ) {}
 }

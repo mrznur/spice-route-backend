@@ -1,3 +1,4 @@
+
 package com.spiceroute.feedback.email;
 
 import org.slf4j.Logger;
@@ -19,15 +20,21 @@ public class EmailService {
     private final JavaMailSender mailSender;
     private final String fromEmail;
     private final String frontendBaseUrl;
+    private final long verificationTokenExpiryHours;
+    private final long resetTokenExpiryMinutes;
 
     public EmailService(
             JavaMailSender mailSender,
             @Value("${spring.mail.username}") String fromEmail,
-            @Value("${app.frontend-base-url}") String frontendBaseUrl
+            @Value("${app.frontend-base-url}") String frontendBaseUrl,
+            @Value("${app.email.verification-token-expiry-hours:24}") long verificationTokenExpiryHours,
+            @Value("${app.email.reset-token-expiry-minutes:30}") long resetTokenExpiryMinutes
     ) {
         this.mailSender = mailSender;
         this.fromEmail = fromEmail;
         this.frontendBaseUrl = frontendBaseUrl;
+        this.verificationTokenExpiryHours = verificationTokenExpiryHours;
+        this.resetTokenExpiryMinutes = resetTokenExpiryMinutes;
     }
 
     public void sendVerificationEmail(String toEmail, String userName, String verificationToken) {
@@ -66,6 +73,19 @@ public class EmailService {
         }
     }
 
+    private String escapeHtml(String value) {
+        if (value == null) {
+            return "";
+        }
+
+        return value
+                .replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;")
+                .replace("'", "&#39;");
+    }
+
     private String buildVerificationEmailHtml(String userName, String verificationUrl) {
         return """
                 <!DOCTYPE html>
@@ -85,14 +105,20 @@ public class EmailService {
                         <div style="text-align: center; margin: 30px 0;">
                             <a href="%s" style="background: #7A0E22; color: white; padding: 14px 28px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block; font-size: 16px;">Verify Email Address</a>
                         </div>
-                        <p style="font-size: 14px; color: #666;">This link will expire in 24 hours. If you didn't create this account, you can safely ignore this email.</p>
+                        <p style="font-size: 14px; color: #666;">This link will expire in %d hours. If you didn't create this account, you can safely ignore this email.</p>
                         <hr style="border: none; border-top: 1px solid #E8D5C4; margin: 25px 0;">
                         <p style="font-size: 12px; color: #999; text-align: center;">If the button doesn't work, copy and paste this link into your browser:<br><span style="word-break: break-all;">%s</span></p>
                     </div>
                     <p style="font-size: 11px; color: #999; text-align: center; margin-top: 20px;">&copy; %d Spice Route. All rights reserved.</p>
                 </body>
                 </html>
-                """.formatted(userName, verificationUrl, verificationUrl, java.time.Year.now().getValue());
+                """.formatted(
+                escapeHtml(userName),
+                verificationUrl,
+                verificationTokenExpiryHours,
+                verificationUrl,
+                java.time.Year.now().getValue()
+        );
     }
 
     private String buildVerificationEmailText(String userName, String verificationUrl) {
@@ -103,10 +129,15 @@ public class EmailService {
 
                 Verification Link: %s
 
-                This link will expire in 24 hours. If you didn't create this account, you can safely ignore this email.
+                This link will expire in %d hours. If you didn't create this account, you can safely ignore this email.
 
                 &copy; %d Spice Route. All rights reserved.
-                """.formatted(userName, verificationUrl, java.time.Year.now().getValue());
+                """.formatted(
+                userName,
+                verificationUrl,
+                verificationTokenExpiryHours,
+                java.time.Year.now().getValue()
+        );
     }
 
     private String buildPasswordResetEmailHtml(String userName, String resetUrl) {
@@ -128,14 +159,20 @@ public class EmailService {
                         <div style="text-align: center; margin: 30px 0;">
                             <a href="%s" style="background: #7A0E22; color: white; padding: 14px 28px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block; font-size: 16px;">Reset Password</a>
                         </div>
-                        <p style="font-size: 14px; color: #666;">This link will expire in 30 minutes. If you didn't request a password reset, you can safely ignore this email.</p>
+                        <p style="font-size: 14px; color: #666;">This link will expire in %d minutes. If you didn't request a password reset, you can safely ignore this email.</p>
                         <hr style="border: none; border-top: 1px solid #E8D5C4; margin: 25px 0;">
                         <p style="font-size: 12px; color: #999; text-align: center;">If the button doesn't work, copy and paste this link into your browser:<br><span style="word-break: break-all;">%s</span></p>
                     </div>
                     <p style="font-size: 11px; color: #999; text-align: center; margin-top: 20px;">&copy; %d Spice Route. All rights reserved.</p>
                 </body>
                 </html>
-                """.formatted(userName, resetUrl, resetUrl, java.time.Year.now().getValue());
+                """.formatted(
+                escapeHtml(userName),
+                resetUrl,
+                resetTokenExpiryMinutes,
+                resetUrl,
+                java.time.Year.now().getValue()
+        );
     }
 
     private String buildPasswordResetEmailText(String userName, String resetUrl) {
@@ -146,10 +183,15 @@ public class EmailService {
 
                 Reset Link: %s
 
-                This link will expire in 30 minutes. If you didn't request a password reset, you can safely ignore this email.
+                This link will expire in %d minutes. If you didn't request a password reset, you can safely ignore this email.
 
                 &copy; %d Spice Route. All rights reserved.
-                """.formatted(userName, resetUrl, java.time.Year.now().getValue());
+                """.formatted(
+                userName,
+                resetUrl,
+                resetTokenExpiryMinutes,
+                java.time.Year.now().getValue()
+        );
     }
 
     private String maskEmail(String email) {

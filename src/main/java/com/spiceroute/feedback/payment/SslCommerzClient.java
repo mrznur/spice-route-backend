@@ -1,9 +1,12 @@
+
 package com.spiceroute.feedback.payment;
 
 import java.math.BigDecimal;
 import java.net.URI;
 import java.util.Locale;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -11,6 +14,7 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import com.spiceroute.feedback.common.ApiException;
@@ -18,6 +22,9 @@ import com.spiceroute.feedback.domain.Payment;
 
 @Component
 public class SslCommerzClient {
+
+    private static final Logger log =
+            LoggerFactory.getLogger(SslCommerzClient.class);
 
     private final RestClient restClient;
     private final SslCommerzProperties properties;
@@ -80,6 +87,11 @@ public class SslCommerzClient {
                     || !"SUCCESS".equalsIgnoreCase(response.status())
                     || response.gatewayPageUrl() == null
                     || response.gatewayPageUrl().isBlank()) {
+
+                log.error(
+                        "SSLCommerz session initialization returned an unsuccessful or empty response."
+                );
+
                 throw new ApiException(
                         HttpStatus.BAD_GATEWAY,
                         "SSLCommerz could not initialize the payment session."
@@ -87,8 +99,12 @@ public class SslCommerzClient {
             }
 
             validateGatewayPageUrl(response.gatewayPageUrl());
+
             return response;
+
         } catch (RestClientException exception) {
+            logGatewayFailure("session initialization", exception);
+
             throw new ApiException(
                     HttpStatus.BAD_GATEWAY,
                     "Unable to connect to the payment gateway."
@@ -127,6 +143,10 @@ public class SslCommerzClient {
                     .body(SslCommerzTransactionQueryResponse.class);
 
             if (response == null) {
+                log.error(
+                        "SSLCommerz transaction query returned an empty response."
+                );
+
                 throw new ApiException(
                         HttpStatus.BAD_GATEWAY,
                         "SSLCommerz returned an empty transaction-query response."
@@ -134,7 +154,10 @@ public class SslCommerzClient {
             }
 
             return response;
+
         } catch (RestClientException exception) {
+            logGatewayFailure("transaction status query", exception);
+
             throw new ApiException(
                     HttpStatus.BAD_GATEWAY,
                     "Unable to query the transaction status with SSLCommerz."
@@ -142,7 +165,9 @@ public class SslCommerzClient {
         }
     }
 
-    public SslCommerzValidationResponse validateTransaction(String validationId) {
+    public SslCommerzValidationResponse validateTransaction(
+            String validationId
+    ) {
         requireConfiguration();
 
         if (validationId == null || validationId.isBlank()) {
@@ -170,6 +195,10 @@ public class SslCommerzClient {
                     .body(SslCommerzValidationResponse.class);
 
             if (response == null) {
+                log.error(
+                        "SSLCommerz payment validation returned an empty response."
+                );
+
                 throw new ApiException(
                         HttpStatus.BAD_GATEWAY,
                         "The payment gateway returned an empty validation response."
@@ -177,7 +206,10 @@ public class SslCommerzClient {
             }
 
             return response;
+
         } catch (RestClientException exception) {
+            logGatewayFailure("payment validation", exception);
+
             throw new ApiException(
                     HttpStatus.BAD_GATEWAY,
                     "Unable to validate the payment with SSLCommerz."
@@ -185,23 +217,52 @@ public class SslCommerzClient {
         }
     }
 
+    private void logGatewayFailure(
+            String operation,
+            RestClientException exception
+    ) {
+        if (exception instanceof RestClientResponseException responseException) {
+            log.error(
+                    "SSLCommerz {} failed. HTTP status: {}",
+                    operation,
+                    responseException.getStatusCode().value()
+            );
+            return;
+        }
+
+        Throwable cause = exception.getMostSpecificCause();
+
+        log.error(
+                "SSLCommerz {} failed. Exception: {}. Root cause: {}",
+                operation,
+                exception.getClass().getSimpleName(),
+                cause == null
+                        ? "Unknown"
+                        : cause.getClass().getSimpleName()
+        );
+    }
+
     private void validateGatewayPageUrl(String gatewayUrl) {
         try {
             URI uri = URI.create(gatewayUrl);
+
             String expectedHost = properties.isSandbox()
                     ? "sandbox.sslcommerz.com"
                     : "securepay.sslcommerz.com";
 
             if (!"https".equalsIgnoreCase(uri.getScheme())
                     || uri.getHost() == null
-                    || !expectedHost.equals(uri.getHost().toLowerCase(Locale.ROOT))
+                    || !expectedHost.equals(
+                            uri.getHost().toLowerCase(Locale.ROOT))
                     || uri.getUserInfo() != null
                     || uri.getPort() != -1) {
+
                 throw new ApiException(
                         HttpStatus.BAD_GATEWAY,
                         "SSLCommerz returned an untrusted checkout URL."
                 );
             }
+
         } catch (IllegalArgumentException exception) {
             throw new ApiException(
                     HttpStatus.BAD_GATEWAY,
