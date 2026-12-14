@@ -1019,30 +1019,22 @@ class CheckoutConcurrencyIntegrationTest {
 
                         try (var cu = mockCurrentUser()) {
                             TransactionTemplate tx = new TransactionTemplate(transactionManager);
-                            tx.execute(status -> {
-                                try {
-                                    paymentService.startGrowthCheckout(
-                                            checkoutRequest, idempotencyKey
-                                    );
-                                    successCount.incrementAndGet();
-                                    return null;
-                                } catch (ApiException e) {
-                                    if (e.getStatus() == org.springframework.http.HttpStatus.CONFLICT) {
-                                        conflictCount.incrementAndGet();
-                                    } else {
-                                        exceptionRef.set(e);
-                                    }
-                                    throw e;
-                                } catch (Exception e) {
-                                    exceptionRef.set(e);
-                                    throw e;
-                                } finally {
-                                    allDone.countDown();
-                                }
+                            tx.executeWithoutResult(status -> {
+                                paymentService.startGrowthCheckout(
+                                        checkoutRequest, idempotencyKey
+                                );
                             });
+                            successCount.incrementAndGet();
+                        }
+                    } catch (ApiException e) {
+                        if (e.getStatus() == org.springframework.http.HttpStatus.CONFLICT) {
+                            conflictCount.incrementAndGet();
+                        } else {
+                            exceptionRef.set(e);
                         }
                     } catch (Exception e) {
                         exceptionRef.set(e);
+                    } finally {
                         allDone.countDown();
                     }
                 });

@@ -71,6 +71,9 @@ public class SecurityConfig {
                 )
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/change-password").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/auth/sessions").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/sessions/revoke-others").authenticated()
                         .requestMatchers("/api/auth/**", "/api/public/**").permitAll()
                         .requestMatchers(HttpMethod.POST, PAYMENT_CALLBACKS).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/subscription/plans").permitAll()

@@ -59,12 +59,19 @@ springdoc:
 
 app:
   ai:
+    provider: ${AI_PROVIDER:gemini}
     daily-limit: ${AI_DAILY_LIMIT:20}
     quota-timezone: ${AI_QUOTA_TIMEZONE:Asia/Dhaka}
   gemini:
     api-key: ${GEMINI_API_KEY:disabled}
     model: ${GEMINI_MODEL:gemini-flash-lite-latest}
     timeout-seconds: ${GEMINI_TIMEOUT:20}
+  nvidia:
+    api-key: ${NVIDIA_API_KEY:disabled}
+    base-url: ${NVIDIA_BASE_URL:https://integrate.api.nvidia.com/v1}
+    model: ${NVIDIA_MODEL:nvidia/nemotron-3-ultra-550b-a55b}
+    timeout-seconds: ${NVIDIA_TIMEOUT:120}
+    max-output-tokens: ${NVIDIA_MAX_OUTPUT_TOKENS:8192}
   jwt:
     secret: ${JWT_SECRET:dev-only-secret-change-me-dev-only-secret-change-me}
     access-minutes: 15

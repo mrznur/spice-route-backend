@@ -67,7 +67,7 @@ class AiSummaryQuotaTest {
     private BranchRepository branches;
 
     @MockitoBean
-    private GeminiClient gemini;
+    private AiProvider aiProvider;
 
     @MockitoBean
     private SubscriptionLimitService subscriptionLimits;
@@ -117,7 +117,7 @@ class AiSummaryQuotaTest {
                 any(LocalDate.class),
                 anyString()
         );
-        verify(gemini, never()).generate(anyString());
+        verify(aiProvider, never()).generate(anyString());
     }
 
     @Test
@@ -136,7 +136,8 @@ class AiSummaryQuotaTest {
                 eq(branchId),
                 any(LocalDate.class),
                 any(LocalDate.class),
-                anyString()
+                anyString(),
+                eq(false)
         )).thenThrow(new ApiException(
                 HttpStatus.TOO_MANY_REQUESTS,
                 "Daily AI summary limit reached"
@@ -152,7 +153,7 @@ class AiSummaryQuotaTest {
                 exception.getStatus()
         );
 
-        verify(gemini, never()).generate(anyString());
+        verify(aiProvider, never()).generate(anyString());
     }
 
     @Test
@@ -172,7 +173,8 @@ class AiSummaryQuotaTest {
                 eq(branchId),
                 any(LocalDate.class),
                 any(LocalDate.class),
-                anyString()
+                anyString(),
+                eq(false)
         )).thenReturn(new AiSummaryTransactionService.ReservationResult(
                 null,
                 reservationId
@@ -188,15 +190,15 @@ class AiSummaryQuotaTest {
                 }
                 """;
 
-        when(gemini.generate(anyString()))
+        when(aiProvider.generate(anyString()))
                 .thenAnswer(invocation -> {
                     assertFalse(
                             TransactionSynchronizationManager
                                     .isActualTransactionActive(),
-                            "Gemini must run outside a database transaction"
+                            "AI provider must run outside a database transaction"
                     );
 
-                    return new GeminiClient.GeminiResult(
+                    return new AiGenerationResult(
                             validGeminiJson,
                             100,
                             50
@@ -224,10 +226,11 @@ class AiSummaryQuotaTest {
                 eq(branchId),
                 any(LocalDate.class),
                 any(LocalDate.class),
-                anyString()
+                anyString(),
+                eq(false)
         );
 
-        verify(gemini).generate(anyString());
+        verify(aiProvider).generate(anyString());
 
         verify(transactionService).completeReservation(
                 eq(reservationId),
@@ -254,7 +257,8 @@ class AiSummaryQuotaTest {
                 eq(branchId),
                 any(LocalDate.class),
                 any(LocalDate.class),
-                anyString()
+                anyString(),
+                eq(false)
         )).thenReturn(new AiSummaryTransactionService.ReservationResult(
                 null,
                 reservationId
@@ -280,8 +284,8 @@ class AiSummaryQuotaTest {
                 }
                 """;
 
-        when(gemini.generate(anyString())).thenReturn(
-                new GeminiClient.GeminiResult(geminiJson, 100, 50)
+        when(aiProvider.generate(anyString())).thenReturn(
+                new AiGenerationResult(geminiJson, 100, 50)
         );
 
         AiSummary savedSummary = mockSavedSummary(branchId);
@@ -387,7 +391,7 @@ class AiSummaryQuotaTest {
                 anyString()
         );
 
-        verify(gemini, never()).generate(anyString());
+        verify(aiProvider, never()).generate(anyString());
     }
 
     @Test
@@ -407,14 +411,15 @@ class AiSummaryQuotaTest {
                 eq(branchId),
                 any(LocalDate.class),
                 any(LocalDate.class),
-                anyString()
+                anyString(),
+                eq(false)
         )).thenReturn(new AiSummaryTransactionService.ReservationResult(
                 null,
                 reservationId
         ));
 
-        when(gemini.generate(anyString()))
-                .thenThrow(new RuntimeException("Gemini unavailable"));
+        when(aiProvider.generate(anyString()))
+                .thenThrow(new RuntimeException("AI provider unavailable"));
 
         assertThrows(
                 RuntimeException.class,

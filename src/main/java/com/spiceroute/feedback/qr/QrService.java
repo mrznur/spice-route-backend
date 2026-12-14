@@ -38,10 +38,12 @@ public class QrService {
 
     private final String publicBaseUrl;
 
-    public QrService(@Value("${app.public-base-url:${PUBLIC_BASE_URL:http://localhost:3000}}") String publicBaseUrl)  {
-        this.publicBaseUrl = publicBaseUrl.replaceAll("/+$", "");
-    }
-
+    public QrService(
+        @Value("${app.frontend-base-url:${FRONTEND_BASE_URL:http://localhost:3000}}")
+        String publicBaseUrl
+) {
+    this.publicBaseUrl = publicBaseUrl.replaceAll("/+$", "");
+}
     /** The URL a customer lands on after scanning: {frontend}/f/{qrToken} */
     public String feedbackLink(String qrToken) {
         return publicBaseUrl + "/f/" + qrToken;
