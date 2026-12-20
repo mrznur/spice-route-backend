@@ -186,6 +186,25 @@ public class FeedbackService {
             int page,
             int size
     ) {
+        return list(
+                branchId, tableId, minRating, maxRating, language,
+                null, from, to, page, size
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public FeedbackPageResponse list(
+            UUID branchId,
+            UUID tableId,
+            Short minRating,
+            Short maxRating,
+            String language,
+            String search,
+            Instant from,
+            Instant to,
+            int page,
+            int size
+    ) {
         AuthPrincipal principal = CurrentUser.get();
         Role role = principal.role();
 
@@ -201,6 +220,14 @@ public class FeedbackService {
             throw new ApiException(
                     HttpStatus.BAD_REQUEST,
                     "Unsupported feedback language"
+            );
+        }
+
+        String normalizedSearch = blankToNull(search);
+        if (normalizedSearch != null && normalizedSearch.length() > 100) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "Search must not exceed 100 characters"
             );
         }
 
@@ -223,11 +250,12 @@ public class FeedbackService {
         var spec = role == Role.SUPER_ADMIN
                 ? FeedbackSpecs.searchPlatformWide(
                         branchId, tableId, minRating, maxRating,
-                        language, from, to
+                        language, from, to, normalizedSearch
                 )
                 : FeedbackSpecs.search(
                         restaurantId, allowedBranchIds, branchId, tableId,
-                        minRating, maxRating, language, from, to
+                        minRating, maxRating, language, from, to,
+                        normalizedSearch
                 );
 
         Page<Feedback> result = feedbacks.findAll(spec, pageRequest);

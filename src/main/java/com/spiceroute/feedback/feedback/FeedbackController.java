@@ -43,6 +43,45 @@ public class FeedbackController {
         return service.submit(req);
     }
 
+    // Backward-compatible overload for existing callers and tests.
+    public FeedbackPageResponse list(
+            UUID branchId,
+            UUID tableId,
+            Short minRating,
+            Short maxRating,
+            String language,
+            LocalDate from,
+            LocalDate to,
+            int page,
+            int size
+    ) {
+        String normalizedLanguage = language == null
+                ? null
+                : language.trim().toLowerCase();
+
+        if (normalizedLanguage != null
+                && !normalizedLanguage.isEmpty()
+                && !ALLOWED_LANGUAGES.contains(normalizedLanguage)) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "Language must be en, bn, or banglish"
+            );
+        }
+
+        Instant fromInstant = from == null
+                ? null
+                : from.atStartOfDay(zone).toInstant();
+
+        Instant toInstant = to == null
+                ? null
+                : to.plusDays(1).atStartOfDay(zone).toInstant();
+
+        return service.list(
+                branchId, tableId, minRating, maxRating,
+                normalizedLanguage, fromInstant, toInstant, page, size
+        );
+    }
+
     /** Authenticated — paginated feedback list for the dashboard. */
     @GetMapping("/feedback")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','OWNER','MANAGER')")
@@ -52,6 +91,7 @@ public class FeedbackController {
             @RequestParam(required = false) Short minRating,
             @RequestParam(required = false) Short maxRating,
             @RequestParam(required = false) String language,
+            @RequestParam(required = false) String search,
             @RequestParam(required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false)
@@ -80,12 +120,27 @@ public class FeedbackController {
                 ? null
                 : to.plusDays(1).atStartOfDay(zone).toInstant();
 
+        if (search == null || search.isBlank()) {
+            return service.list(
+                    branchId,
+                    tableId,
+                    minRating,
+                    maxRating,
+                    normalizedLanguage,
+                    fromInstant,
+                    toInstant,
+                    page,
+                    size
+            );
+        }
+
         return service.list(
                 branchId,
                 tableId,
                 minRating,
                 maxRating,
                 normalizedLanguage,
+                search,
                 fromInstant,
                 toInstant,
                 page,

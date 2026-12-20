@@ -3,6 +3,7 @@ package com.spiceroute.feedback.repository;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
@@ -46,10 +47,26 @@ public final class FeedbackSpecs {
             Instant from,
             Instant toExclusive
     ) {
+        return searchPlatformWide(
+                branchId, tableId, minRating, maxRating,
+                language, from, toExclusive, null
+        );
+    }
+
+    public static Specification<Feedback> searchPlatformWide(
+            UUID branchId,
+            UUID tableId,
+            Short minRating,
+            Short maxRating,
+            String language,
+            Instant from,
+            Instant toExclusive,
+            String search
+    ) {
         return build(
                 null, null, branchId, tableId,
                 minRating, maxRating, language, from, toExclusive,
-                false
+                false, search
         );
     }
 
@@ -72,10 +89,28 @@ public final class FeedbackSpecs {
             Instant from,
             Instant toExclusive
     ) {
+        return search(
+                restaurantId, allowedBranchIds, branchId, tableId,
+                minRating, maxRating, language, from, toExclusive, null
+        );
+    }
+
+    public static Specification<Feedback> search(
+            UUID restaurantId,
+            Set<UUID> allowedBranchIds,
+            UUID branchId,
+            UUID tableId,
+            Short minRating,
+            Short maxRating,
+            String language,
+            Instant from,
+            Instant toExclusive,
+            String search
+    ) {
         return build(
                 restaurantId, allowedBranchIds, branchId, tableId,
                 minRating, maxRating, language, from, toExclusive,
-                true
+                true, search
         );
     }
 
@@ -89,7 +124,8 @@ public final class FeedbackSpecs {
             String language,
             Instant from,
             Instant toExclusive,
-            boolean filterRestaurant
+            boolean filterRestaurant,
+            String search
     ) {
         return (root, query, cb) -> {
             var predicates = new ArrayList<Predicate>();
@@ -157,6 +193,28 @@ public final class FeedbackSpecs {
                         cb.lessThan(
                                 root.get("createdAt"), toExclusive)
                 );
+            }
+
+            if (search != null && !search.isBlank()) {
+                String pattern = "%"
+                        + search.toLowerCase(Locale.ROOT)
+                                .replace("\\", "\\\\")
+                                .replace("%", "\\%")
+                                .replace("_", "\\_")
+                        + "%";
+
+                predicates.add(cb.or(
+                        cb.like(
+                                cb.lower(root.get("customerName")),
+                                pattern,
+                                '\\'
+                        ),
+                        cb.like(
+                                cb.lower(root.get("comment")),
+                                pattern,
+                                '\\'
+                        )
+                ));
             }
 
             return cb.and(predicates.toArray(new Predicate[0]));
