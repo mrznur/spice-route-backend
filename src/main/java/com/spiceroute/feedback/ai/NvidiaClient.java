@@ -41,7 +41,7 @@ public class NvidiaClient implements AiProvider {
     public NvidiaClient(
             @Value("${app.nvidia.api-key:disabled}") String apiKey,
             @Value("${app.nvidia.base-url:https://integrate.api.nvidia.com/v1}") String baseUrl,
-            @Value("${app.nvidia.model:nvidia/nemotron-3-ultra-550b-a55b}") String model,
+            @Value("${app.nvidia.model:nvidia/nemotron-3.5-super-vl-120b-a12b}") String model,
             @Value("${app.nvidia.timeout-seconds:120}") int timeoutSeconds,
             @Value("${app.nvidia.max-output-tokens:8192}") int maxOutputTokens,
             ObjectMapper mapper) {
@@ -153,8 +153,17 @@ public class NvidiaClient implements AiProvider {
         }
 
         if (response.statusCode() != 200) {
-            log.warn("NVIDIA returned HTTP status {}.",
-                    response.statusCode());
+            String errorBody = response.body();
+
+            if (errorBody != null && errorBody.length() > 2000) {
+                errorBody = errorBody.substring(0, 2000);
+            }
+
+            log.warn(
+                    "NVIDIA returned HTTP status {}. Error response: {}",
+                    response.statusCode(),
+                    errorBody
+            );
 
             throw new ApiException(
                     HttpStatus.BAD_GATEWAY,

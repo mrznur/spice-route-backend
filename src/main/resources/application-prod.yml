@@ -49,6 +49,7 @@ springdoc:
 app:
   ai:
     provider: ${AI_PROVIDER:gemini}
+    max-input-characters: ${AI_MAX_INPUT_CHARACTERS:60000}
   public-base-url: ${PUBLIC_BASE_URL}
   frontend-base-url: ${FRONTEND_BASE_URL}
   gemini:
@@ -58,7 +59,7 @@ app:
   nvidia:
     api-key: ${NVIDIA_API_KEY:disabled}
     base-url: ${NVIDIA_BASE_URL:https://integrate.api.nvidia.com/v1}
-    model: ${NVIDIA_MODEL:nvidia/nemotron-3-ultra-550b-a55b}
+    model: ${NVIDIA_MODEL:nvidia/nemotron-3.5-super-vl-120b-a12b}
     timeout-seconds: ${NVIDIA_TIMEOUT:120}
     max-output-tokens: ${NVIDIA_MAX_OUTPUT_TOKENS:8192}
 

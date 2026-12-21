@@ -56,6 +56,85 @@ class PaymentServiceTest {
     }
 
     @Test
+    void recoversPendingPaymentWhenGatewayExplicitlyReportsNoTransaction() {
+        UUID paymentId = UUID.randomUUID();
+        Payment pending = payment(PaymentStatus.PENDING, null);
+        Payment updated = payment(PaymentStatus.PENDING, GATEWAY_URL);
+
+        when(workflow.findOwnerPayment(paymentId, RESTAURANT_ID))
+                .thenReturn(pending);
+        when(gateway.queryTransaction(TRANSACTION_ID)).thenReturn(
+                new SslCommerzTransactionQueryResponse(
+                        "DONE", 0, "NO_TRANSACTION_FOUND", List.of()
+                )
+        );
+        when(gateway.createSession(eq(pending), any(), any(), any(), any()))
+                .thenReturn(session());
+        when(workflow.saveGatewayPageUrl(TRANSACTION_ID, GATEWAY_URL))
+                .thenReturn(updated);
+
+        try (MockedStatic<CurrentUser> currentUser = mockCurrentUser()) {
+            CheckoutResponse response = service.recoverPayment(paymentId);
+
+            assertEquals("PENDING", response.status());
+            assertEquals(GATEWAY_URL, response.gatewayPageUrl());
+        }
+
+        verify(gateway).createSession(eq(pending), any(), any(), any(), any());
+        verify(workflow).saveGatewayPageUrl(TRANSACTION_ID, GATEWAY_URL);
+    }
+
+    @Test
+    void recoversPendingPaymentWhenGatewayOmitsTransactionCount() {
+        UUID paymentId = UUID.randomUUID();
+        Payment pending = payment(PaymentStatus.PENDING, null);
+        Payment updated = payment(PaymentStatus.PENDING, GATEWAY_URL);
+
+        when(workflow.findOwnerPayment(paymentId, RESTAURANT_ID))
+                .thenReturn(pending);
+        when(gateway.queryTransaction(TRANSACTION_ID)).thenReturn(
+                new SslCommerzTransactionQueryResponse(
+                        "DONE", null, "NO_TRANSACTION_FOUND", List.of()
+                )
+        );
+        when(gateway.createSession(eq(pending), any(), any(), any(), any()))
+                .thenReturn(session());
+        when(workflow.saveGatewayPageUrl(TRANSACTION_ID, GATEWAY_URL))
+                .thenReturn(updated);
+
+        try (MockedStatic<CurrentUser> currentUser = mockCurrentUser()) {
+            CheckoutResponse response = service.recoverPayment(paymentId);
+
+            assertEquals("PENDING", response.status());
+            assertEquals(GATEWAY_URL, response.gatewayPageUrl());
+        }
+
+        verify(gateway).createSession(eq(pending), any(), any(), any(), any());
+        verify(workflow).saveGatewayPageUrl(TRANSACTION_ID, GATEWAY_URL);
+    }
+
+    @Test
+    void doesNotRetryRecoveryForUnclassifiedEmptyGatewayResult() {
+        UUID paymentId = UUID.randomUUID();
+        Payment pending = payment(PaymentStatus.PENDING, null);
+
+        when(workflow.findOwnerPayment(paymentId, RESTAURANT_ID))
+                .thenReturn(pending);
+        when(gateway.queryTransaction(TRANSACTION_ID))
+                .thenReturn(query("DONE", List.of()));
+
+        try (MockedStatic<CurrentUser> currentUser = mockCurrentUser()) {
+            ApiException exception = assertThrows(
+                    ApiException.class,
+                    () -> service.recoverPayment(paymentId)
+            );
+            assertEquals(HttpStatus.CONFLICT, exception.getStatus());
+        }
+
+        verify(gateway, never()).createSession(any(), any(), any(), any(), any());
+    }
+
+    @Test
     void createsGatewaySessionForNewGrowthCheckout() {
         CheckoutRequest request = request();
         Payment payment = payment(PaymentStatus.PENDING, null);

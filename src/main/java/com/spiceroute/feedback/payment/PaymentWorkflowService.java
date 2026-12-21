@@ -77,6 +77,16 @@ public class PaymentWorkflowService {
     }
 
     @Transactional(readOnly = true)
+    public Payment findOwnerPayment(UUID paymentId, UUID restaurantId) {
+        return payments.findById(paymentId)
+                .filter(payment -> restaurantId.equals(payment.getRestaurantId()))
+                .orElseThrow(() -> new ApiException(
+                        HttpStatus.NOT_FOUND,
+                        "Payment not found."
+                ));
+    }
+
+    @Transactional(readOnly = true)
     public Payment findPaymentByTransactionId(String transactionId) {
         return payments.findByMerchantTransactionId(transactionId).orElse(null);
     }

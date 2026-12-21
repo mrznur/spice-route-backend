@@ -68,6 +68,24 @@ public class PaymentService {
         );
     }
 
+    public CheckoutResponse recoverPayment(UUID paymentId) {
+        AuthPrincipal principal = CurrentUser.get();
+        UUID restaurantId = CurrentUser.restaurantId();
+
+        workflow.assertOwner(principal, restaurantId);
+
+        Payment payment = workflow.findOwnerPayment(paymentId, restaurantId);
+
+        if (payment.getStatus() != PaymentStatus.PENDING) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Only pending payments can be recovered."
+            );
+        }
+
+        return reconcilePendingPayment(payment, true, true);
+    }
+
     public CheckoutResponse startGrowthCheckout(
             CheckoutRequest request,
             String idempotencyKey
@@ -105,13 +123,13 @@ public class PaymentService {
                 );
             }
 
-            return reconcilePendingPayment(existing, true);
+            return reconcilePendingPayment(existing, true, false);
         }
 
         Payment pending = workflow.findPendingPayment(restaurantId);
 
         if (pending != null) {
-            reconcilePendingPayment(pending, false);
+            reconcilePendingPayment(pending, false, false);
 
             // Re-read after reconciliation; the old pending payment may
             // have become FAILED, VALID or REVIEW_REQUIRED.
@@ -146,7 +164,8 @@ public class PaymentService {
 
     private CheckoutResponse reconcilePendingPayment(
             Payment payment,
-            boolean sameIdempotencyKey
+            boolean sameIdempotencyKey,
+            boolean allowSessionRetry
     ) {
         SslCommerzTransactionQueryResponse query =
                 gateway.queryTransaction(payment.getMerchantTransactionId());
@@ -168,17 +187,27 @@ public class PaymentService {
                     .orElse(null);
 
         if (record == null) {
-    if (sameIdempotencyKey
-            && StringUtils.hasText(payment.getGatewayPageUrl())) {
-        return toResponse(payment);
-    }
+            boolean confirmedNoTransaction =
+                    "NO_TRANSACTION_FOUND".equalsIgnoreCase(query.status())
+                    && (query.transactionsFound() == null
+                            || Integer.valueOf(0).equals(query.transactionsFound()));
 
-    throw new ApiException(
-            HttpStatus.CONFLICT,
-            "The previous checkout is awaiting gateway confirmation. "
-                    + "Please try again later or contact support if the issue persists."
-    );
-}
+            if (allowSessionRetry && confirmedNoTransaction) {
+                // Reuse the existing Payment and merchant transaction ID.
+                return createGatewaySession(payment);
+            }
+
+            if (sameIdempotencyKey
+                    && StringUtils.hasText(payment.getGatewayPageUrl())) {
+                return toResponse(payment);
+            }
+
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "The previous checkout is awaiting gateway confirmation. "
+                            + "Please try again later or contact support if the issue persists."
+            );
+        }
         String gatewayStatus = record.status() == null
                 ? ""
                 : record.status().trim().toUpperCase();

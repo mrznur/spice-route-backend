@@ -130,6 +130,11 @@ public class FeedbackService {
                 ));
 
         String comment = blankToNull(req.comment());
+
+        String foodComment = blankToNull(req.foodComment());
+        String serviceComment = blankToNull(req.serviceComment());
+        String ambienceComment = blankToNull(req.ambienceComment());
+
         String name = blankToNull(req.customerName());
         String phone = blankToNull(req.customerPhone());
 
@@ -142,10 +147,17 @@ public class FeedbackService {
             phone = null;
         }
 
+        String combinedComments = combineComments(
+                comment,
+                foodComment,
+                serviceComment,
+                ambienceComment
+        );
+
         String language;
 
-        if (comment != null) {
-            language = LanguageDetector.detect(comment);
+        if (!combinedComments.isEmpty()) {
+            language = LanguageDetector.detect(combinedComments);
         } else {
             language = req.language() != null
                     && ALLOWED_LANGUAGES.contains(req.language())
@@ -159,6 +171,16 @@ public class FeedbackService {
         feedback.setTableId(table.getId());
         feedback.setRating(req.rating().shortValue());
         feedback.setComment(comment);
+
+        feedback.setFoodRating(req.foodRating());
+        feedback.setFoodComment(foodComment);
+
+        feedback.setServiceRating(req.serviceRating());
+        feedback.setServiceComment(serviceComment);
+
+        feedback.setAmbienceRating(req.ambienceRating());
+        feedback.setAmbienceComment(ambienceComment);
+
         feedback.setCustomerName(name);
         feedback.setCustomerPhone(phone);
         feedback.setAnonymous(anonymous);
@@ -460,6 +482,24 @@ public class FeedbackService {
         }
 
         return "unknown";
+    }
+
+    private static String combineComments(String... comments) {
+        StringBuilder combined = new StringBuilder();
+
+        for (String comment : comments) {
+            if (comment == null) {
+                continue;
+            }
+
+            if (!combined.isEmpty()) {
+                combined.append(' ');
+            }
+
+            combined.append(comment);
+        }
+
+        return combined.toString();
     }
 
     private static String blankToNull(String value) {

@@ -188,6 +188,153 @@ class FeedbackServiceSubmitTest {
     }
 
     @Test
+    void savesAllCategoryRatingsAndComments() {
+        var request = new SubmitFeedbackRequest(
+                "token-123",
+                5,
+                "Overall excellent",
+                "Customer Name",
+                "01712345678",
+                "en",
+                false,
+                (short) 5,
+                "Delicious food",
+                (short) 4,
+                "Staff were helpful",
+                (short) 3,
+                "Ambience was acceptable"
+        );
+
+        var response = service.submit(request);
+
+        var captor = org.mockito.ArgumentCaptor.forClass(Feedback.class);
+        verify(feedbacks).save(captor.capture());
+
+        Feedback saved = captor.getValue();
+
+        assertThat(saved.getFoodRating()).isEqualTo((short) 5);
+        assertThat(saved.getFoodComment()).isEqualTo("Delicious food");
+        assertThat(saved.getServiceRating()).isEqualTo((short) 4);
+        assertThat(saved.getServiceComment()).isEqualTo("Staff were helpful");
+        assertThat(saved.getAmbienceRating()).isEqualTo((short) 3);
+        assertThat(saved.getAmbienceComment()).isEqualTo("Ambience was acceptable");
+
+        assertThat(response.foodRating()).isEqualTo((short) 5);
+        assertThat(response.foodComment()).isEqualTo("Delicious food");
+        assertThat(response.serviceRating()).isEqualTo((short) 4);
+        assertThat(response.serviceComment()).isEqualTo("Staff were helpful");
+        assertThat(response.ambienceRating()).isEqualTo((short) 3);
+        assertThat(response.ambienceComment()).isEqualTo("Ambience was acceptable");
+
+        // Public response must continue hiding customer contact details.
+        assertThat(response.customerName()).isNull();
+        assertThat(response.customerPhone()).isNull();
+    }
+
+    @Test
+    void detectsBanglaScriptWhenOnlyCategoryCommentIsProvided() {
+        var request = new SubmitFeedbackRequest(
+                "token-123",
+                5,
+                null,
+                null,
+                null,
+                "en",
+                true,
+                (short) 5,
+                "খাবার অনেক ভালো",
+                null,
+                null,
+                null,
+                null
+        );
+
+        service.submit(request);
+
+        var captor = org.mockito.ArgumentCaptor.forClass(Feedback.class);
+        verify(feedbacks).save(captor.capture());
+
+        Feedback saved = captor.getValue();
+
+        assertThat(saved.getComment()).isNull();
+        assertThat(saved.getFoodComment()).isEqualTo("খাবার অনেক ভালো");
+        assertThat(saved.getLanguage()).isEqualTo("bn");
+        assertThat(saved.isAnonymous()).isTrue();
+    }
+
+    @Test
+    void savesAllOptionalCategoryRatingsAndComments() {
+        var request = new SubmitFeedbackRequest(
+                "token-123",
+                5,
+                "Excellent overall",
+                null,
+                null,
+                "en",
+                true,
+                (short) 5,
+                "  Delicious food  ",
+                (short) 4,
+                "  Friendly staff  ",
+                (short) 3,
+                "  Clean and comfortable  "
+        );
+
+        var response = service.submit(request);
+
+        var captor = org.mockito.ArgumentCaptor.forClass(Feedback.class);
+        verify(feedbacks).save(captor.capture());
+        Feedback saved = captor.getValue();
+
+        assertThat(saved.getFoodRating()).isEqualTo((short) 5);
+        assertThat(saved.getFoodComment()).isEqualTo("Delicious food");
+        assertThat(saved.getServiceRating()).isEqualTo((short) 4);
+        assertThat(saved.getServiceComment()).isEqualTo("Friendly staff");
+        assertThat(saved.getAmbienceRating()).isEqualTo((short) 3);
+        assertThat(saved.getAmbienceComment()).isEqualTo("Clean and comfortable");
+
+        assertThat(response.foodRating()).isEqualTo((short) 5);
+        assertThat(response.foodComment()).isEqualTo("Delicious food");
+        assertThat(response.serviceRating()).isEqualTo((short) 4);
+        assertThat(response.serviceComment()).isEqualTo("Friendly staff");
+        assertThat(response.ambienceRating()).isEqualTo((short) 3);
+        assertThat(response.ambienceComment()).isEqualTo("Clean and comfortable");
+
+        assertThat(saved.isAnonymous()).isTrue();
+        assertThat(saved.getCustomerName()).isNull();
+        assertThat(saved.getCustomerPhone()).isNull();
+        assertThat(response.customerName()).isNull();
+        assertThat(response.customerPhone()).isNull();
+    }
+
+    @Test
+    void detectsLanguageFromCategoryCommentWhenGeneralCommentIsEmpty() {
+        service.submit(new SubmitFeedbackRequest(
+                "token-123",
+                5,
+                "  ",
+                null,
+                null,
+                "en",
+                true,
+                null,
+                "খাবার অনেক ভালো",
+                null,
+                null,
+                null,
+                null
+        ));
+
+        var captor = org.mockito.ArgumentCaptor.forClass(Feedback.class);
+        verify(feedbacks).save(captor.capture());
+
+        Feedback saved = captor.getValue();
+        assertThat(saved.getComment()).isNull();
+        assertThat(saved.getFoodComment()).isEqualTo("খাবার অনেক ভালো");
+        assertThat(saved.getLanguage()).isEqualTo("bn");
+    }
+
+    @Test
     void unknownQrTokenReturnsNotFound() {
         when(tables.findByQrToken("unknown")).thenReturn(Optional.empty());
 

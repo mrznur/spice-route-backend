@@ -21,18 +21,21 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 
 @Service
 public class AiSummaryService {
@@ -50,7 +53,7 @@ public class AiSummaryService {
      * Increment this whenever the report schema or prompt changes
      * in a way that should invalidate previously generated reports.
      */
-    private static final String REPORT_VERSION = "restaurant-report-v3";
+    private static final String REPORT_VERSION = "restaurant-report-v6-input-budget";
 
     private final FeedbackRepository feedbacks;
     private final AiSummaryRepository summaries;
@@ -60,6 +63,7 @@ public class AiSummaryService {
     private final AiSummaryTransactionService transactionService;
     private final SubscriptionLimitService subscriptionLimits;
     private final ZoneId zone;
+    private final int maxInputCharacters;
 
     private final ObjectMapper mapper = new ObjectMapper();
 
@@ -71,7 +75,8 @@ public class AiSummaryService {
             AiProvider aiProvider,
             AiSummaryTransactionService transactionService,
             SubscriptionLimitService subscriptionLimits,
-            @Value("${app.timezone:Asia/Dhaka}") String timezone
+            @Value("${app.timezone:Asia/Dhaka}") String timezone,
+            @Value("${app.ai.max-input-characters:60000}") int maxInputCharacters
     ) {
         this.feedbacks = feedbacks;
         this.summaries = summaries;
@@ -81,6 +86,7 @@ public class AiSummaryService {
         this.transactionService = transactionService;
         this.subscriptionLimits = subscriptionLimits;
         this.zone = ZoneId.of(timezone);
+        this.maxInputCharacters = maxInputCharacters;
     }
 
     static DateBounds dateBounds(
@@ -152,36 +158,32 @@ public class AiSummaryService {
 
         List<Feedback> all = feedbacks.findAll(spec);
 
-        List<String> rawComments = all.stream()
-                .map(Feedback::getComment)
-                .filter(c -> c != null && !c.isBlank() && c.trim().length() > 3)
-                .toList();
+        // Build structured, PII-stripped evidence from all feedback.
+        AiFeedbackInput fullInput = buildInput(all);
+        List<String> stripped = commentTexts(fullInput);
 
-        if (rawComments.size() < MIN_COMMENTS) {
+        // Select complete comments within the full prompt character budget.
+        // Numerical rating aggregates remain based on the full dataset.
+        AiFeedbackInput aiInput = AiFeedbackInputBudget.select(
+                fullInput,
+                maxInputCharacters
+        );
+        List<String> analysedComments = commentTexts(aiInput);
+
+        // Numerical ratings alone do not count as written comments.
+        // At least five comments must actually fit into the prompt.
+        if (analysedComments.size() < MIN_COMMENTS) {
             throw new ApiException(
                     HttpStatus.UNPROCESSABLE_ENTITY,
-                    "Not enough feedback to generate a summary. "
-                            + "At least " + MIN_COMMENTS + " comments are required "
-                            + "(found " + rawComments.size() + ")."
+                    "Not enough usable written feedback fits the AI input budget. "
+                            + "At least " + MIN_COMMENTS + " comments must be analysed "
+                            + "(analysed " + analysedComments.size()
+                            + " of " + stripped.size() + " usable comments)."
             );
         }
 
-        // Strip PII before hashing or sending comments to AI.
-        List<String> stripped = rawComments.stream()
-                .map(PiiStripper::strip)
-                .filter(s -> !s.isBlank())
-                .toList();
-
-        if (stripped.size() < MIN_COMMENTS) {
-            throw new ApiException(
-                    HttpStatus.UNPROCESSABLE_ENTITY,
-                    "Not enough usable feedback to generate a summary."
-            );
-        }
-
-        // The report version is included in the hash.
-        // Old reports therefore cannot satisfy this cache lookup.
-        String inputHash = hash(stripped);
+        // Include ratings and categorized comments in the cache identity.
+        String inputHash = hash(aiInput);
 
         if (!req.forceRegenerate()) {
     var cached = summaries
@@ -201,7 +203,7 @@ public class AiSummaryService {
                 req.dateTo()
         );
 
-        return toResponse(cached.get(), true, stripped);
+        return toResponse(cached.get(), true, stripped, aiInput);
     }
 }
 
@@ -224,20 +226,21 @@ public class AiSummaryService {
             return toResponse(
                     reservation.cachedSummary(),
                     true,
-                    stripped
+                    stripped,
+                    aiInput
             );
         }
 
         UUID reservationId = reservation.reservationId();
 
         try {
-            String prompt = AiPromptBuilder.build(stripped);
+            String prompt = AiPromptBuilder.build(aiInput);
 
             AiGenerationResult result = aiProvider.generate(prompt);
 
             String safeResult = sanitizeResult(
                     result.text(),
-                    stripped
+                    aiInput
             );
 
             AiSummary summary = new AiSummary();
@@ -258,7 +261,7 @@ public class AiSummaryService {
                     result.outputTokens()
             );
 
-            return toResponse(savedSummary, false, stripped);
+            return toResponse(savedSummary, false, stripped, aiInput);
 
         } catch (RuntimeException ex) {
             try {
@@ -283,7 +286,7 @@ public class AiSummaryService {
      */
     private String sanitizeResult(
             String rawResult,
-            List<String> sourceComments
+            AiFeedbackInput aiInput
     ) {
         try {
             JsonNode root = mapper.readTree(rawResult);
@@ -317,7 +320,8 @@ public class AiSummaryService {
                     "praises",
                     mapper.valueToTree(parseFindings(
                             root.path("praises"),
-                            sourceComments
+                            aiInput,
+                            Set.of("general", "food", "service", "ambience")
                     ))
             );
 
@@ -325,7 +329,8 @@ public class AiSummaryService {
                     "complaints",
                     mapper.valueToTree(parseComplaints(
                             root.path("complaints"),
-                            sourceComments
+                            aiInput,
+                            Set.of("general", "food", "service", "ambience")
                     ))
             );
 
@@ -340,7 +345,7 @@ public class AiSummaryService {
                     "categoryInsights",
                     mapper.valueToTree(parseCategoryInsights(
                             root.path("categoryInsights"),
-                            sourceComments
+                            aiInput
                     ))
             );
 
@@ -403,13 +408,19 @@ public class AiSummaryService {
 
     private List<AiSummaryResponse.Finding> parseFindings(
             JsonNode array,
-            List<String> sourceComments
+            AiFeedbackInput input,
+            Set<String> allowedCategories
     ) {
         List<AiSummaryResponse.Finding> findings = new ArrayList<>();
 
         if (!array.isArray()) {
             return findings;
         }
+
+        List<String> sourceComments = input.comments().stream()
+                .filter(e -> allowedCategories.contains(e.category()))
+                .map(AiFeedbackInput.CommentEvidence::text)
+                .toList();
 
         Set<String> sourceSet = buildSourceSet(sourceComments);
 
@@ -427,7 +438,7 @@ public class AiSummaryService {
 
             findings.add(new AiSummaryResponse.Finding(
                     finding,
-                    safeMentionCount(node, sourceComments.size()),
+                    supportingCommentCount(node, input, allowedCategories),
                     parseExamples(node.path("examples"), sourceSet)
             ));
         });
@@ -437,7 +448,8 @@ public class AiSummaryService {
 
     private List<AiSummaryResponse.ComplaintFinding> parseComplaints(
             JsonNode array,
-            List<String> sourceComments
+            AiFeedbackInput input,
+            Set<String> allowedCategories
     ) {
         List<AiSummaryResponse.ComplaintFinding> findings =
                 new ArrayList<>();
@@ -445,6 +457,11 @@ public class AiSummaryService {
         if (!array.isArray()) {
             return findings;
         }
+
+        List<String> sourceComments = input.comments().stream()
+                .filter(e -> allowedCategories.contains(e.category()))
+                .map(AiFeedbackInput.CommentEvidence::text)
+                .toList();
 
         Set<String> sourceSet = buildSourceSet(sourceComments);
 
@@ -468,13 +485,59 @@ public class AiSummaryService {
 
             findings.add(new AiSummaryResponse.ComplaintFinding(
                     finding,
-                    safeMentionCount(node, sourceComments.size()),
+                    supportingCommentCount(node, input, allowedCategories),
                     parseExamples(node.path("examples"), sourceSet),
                     severity
             ));
         });
 
         return findings;
+    }
+
+    /**
+     * Counts only unique prompt-local evidence IDs that belong to the
+     * current input and an allowed category. Model-supplied counts are ignored.
+     */
+    private int supportingCommentCount(
+            JsonNode node,
+            AiFeedbackInput input,
+            Set<String> allowedCategories
+    ) {
+        JsonNode ids = node.path("supportingCommentIds");
+
+        Set<String> allowedIds = new HashSet<>();
+
+        for (AiFeedbackInput.CommentEvidence evidence : input.comments()) {
+            if (allowedCategories.contains(evidence.category())) {
+                allowedIds.add(evidence.id());
+            }
+        }
+
+        Set<String> validIds = new HashSet<>();
+
+        if (ids.isArray()) {
+            ids.forEach(idNode -> {
+                if (idNode.isTextual()) {
+                    String id = idNode.asText();
+
+                    if (allowedIds.contains(id)) {
+                        validIds.add(id);
+                    }
+                }
+            });
+        }
+
+        log.debug(
+                "AI finding evidence validation: idArrayPresent={}, "
+                        + "suppliedIdCount={}, validUniqueIdCount={}, "
+                        + "allowedEvidenceIdCount={}",
+                ids.isArray(),
+                ids.isArray() ? ids.size() : 0,
+                validIds.size(),
+                allowedIds.size()
+        );
+
+        return validIds.size();
     }
 
     private List<AiSummaryResponse.RootCause> parseRootCauses(
@@ -517,15 +580,28 @@ public class AiSummaryService {
 
     private AiSummaryResponse.CategoryInsights parseCategoryInsights(
             JsonNode node,
-            List<String> sourceComments
+            AiFeedbackInput input
     ) {
         return new AiSummaryResponse.CategoryInsights(
-                parseFindings(node.path("foodAndMenu"), sourceComments),
-                parseFindings(node.path("service"), sourceComments),
-                parseFindings(node.path("pricingAndValue"), sourceComments),
+                parseFindings(
+                        node.path("foodAndMenu"),
+                        input,
+                        Set.of("food", "general")
+                ),
+                parseFindings(
+                        node.path("service"),
+                        input,
+                        Set.of("service", "general")
+                ),
+                parseFindings(
+                        node.path("pricingAndValue"),
+                        input,
+                        Set.of("general")
+                ),
                 parseFindings(
                         node.path("ambienceAndCleanliness"),
-                        sourceComments
+                        input,
+                        Set.of("ambience", "general")
                 )
         );
     }
@@ -673,18 +749,6 @@ public class AiSummaryService {
         return sourceSet;
     }
 
-    private int safeMentionCount(
-            JsonNode node,
-            int sourceCommentCount
-    ) {
-        int count = node.path("mentionCount").asInt(0);
-
-        return Math.max(
-                0,
-                Math.min(count, sourceCommentCount)
-        );
-    }
-
     private String safeText(String value) {
         if (value == null || value.isBlank()) {
             return "";
@@ -715,6 +779,28 @@ public class AiSummaryService {
                         .toLowerCase(Locale.ROOT);
     }
 
+    private AiSummaryResponse.RatingEvidenceSummary toRatingEvidence(
+            AiFeedbackInput input
+    ) {
+        return new AiSummaryResponse.RatingEvidenceSummary(
+                toRatingEvidence(input.overall()),
+                toRatingEvidence(input.food()),
+                toRatingEvidence(input.service()),
+                toRatingEvidence(input.ambience())
+        );
+    }
+
+    private AiSummaryResponse.RatingEvidence toRatingEvidence(
+            AiFeedbackInput.RatingAggregate aggregate
+    ) {
+        return aggregate.ratingCount() == 0
+                ? AiSummaryResponse.RatingEvidence.empty()
+                : new AiSummaryResponse.RatingEvidence(
+                        aggregate.averageRating(),
+                        aggregate.ratingCount()
+                );
+    }
+
     /**
      * Reads both new reports and older cached report JSON.
      * Missing fields in older reports receive safe empty defaults.
@@ -722,7 +808,8 @@ public class AiSummaryService {
     private AiSummaryResponse toResponse(
             AiSummary summary,
             boolean cached,
-            List<String> sourceComments
+            List<String> sourceComments,
+            AiFeedbackInput aiInput
     ) {
         try {
             JsonNode root = mapper.readTree(summary.getResult());
@@ -745,12 +832,22 @@ public class AiSummaryService {
                     summary.getDateFrom(),
                     summary.getDateTo(),
                     summary.getCommentCount(),
+                    aiInput.comments().size(),
+                    Math.max(0, summary.getCommentCount() - aiInput.comments().size()),
                     cached,
                     summary.getCreatedAt(),
 
                     sentiment,
-                    parseFindings(root.path("praises"), sourceComments),
-                    parseComplaints(root.path("complaints"), sourceComments),
+                    parseFindings(
+                            root.path("praises"),
+                            aiInput,
+                            Set.of("general", "food", "service", "ambience")
+                    ),
+                    parseComplaints(
+                            root.path("complaints"),
+                            aiInput,
+                            Set.of("general", "food", "service", "ambience")
+                    ),
                     parseTextList(root.path("recurringIssues")),
                     parseTextList(root.path("suggestions")),
 
@@ -762,7 +859,7 @@ public class AiSummaryService {
 
                     parseCategoryInsights(
                             root.path("categoryInsights"),
-                            sourceComments
+                            aiInput
                     ),
 
                     parseActionPlan(root.path("actionPlan")),
@@ -771,7 +868,9 @@ public class AiSummaryService {
                             root.path("businessOpportunities")
                     ),
 
-                    parseTextList(root.path("dataLimitations"))
+                    parseTextList(root.path("dataLimitations")),
+
+                    toRatingEvidence(aiInput)
             );
 
         } catch (Exception ex) {
@@ -788,22 +887,144 @@ public class AiSummaryService {
         }
     }
 
-    private static String hash(List<String> comments) {
-        try {
-            List<String> sorted = comments.stream()
-                    .sorted()
-                    .toList();
+    private AiFeedbackInput buildInput(List<Feedback> feedback) {
+        List<AiFeedbackInput.CommentEvidence> unorderedComments =
+                new ArrayList<>();
 
+        for (Feedback item : feedback) {
+            addComment(unorderedComments, "general", item.getComment());
+            addComment(unorderedComments, "food", item.getFoodComment());
+            addComment(unorderedComments, "service", item.getServiceComment());
+            addComment(unorderedComments, "ambience", item.getAmbienceComment());
+        }
+
+        List<AiFeedbackInput.CommentEvidence> sortedComments =
+                unorderedComments.stream()
+                        .sorted(
+                                Comparator.comparing(
+                                        AiFeedbackInput.CommentEvidence::category
+                                ).thenComparing(
+                                        AiFeedbackInput.CommentEvidence::text
+                                )
+                        )
+                        .toList();
+
+        List<AiFeedbackInput.CommentEvidence> comments =
+                new ArrayList<>(sortedComments.size());
+
+        for (int i = 0; i < sortedComments.size(); i++) {
+            AiFeedbackInput.CommentEvidence comment = sortedComments.get(i);
+
+            comments.add(new AiFeedbackInput.CommentEvidence(
+                    "C" + (i + 1),
+                    comment.category(),
+                    comment.text()
+            ));
+        }
+
+        return new AiFeedbackInput(
+                overallRating(feedback),
+                aggregateRating(feedback, Feedback::getFoodRating),
+                aggregateRating(feedback, Feedback::getServiceRating),
+                aggregateRating(feedback, Feedback::getAmbienceRating),
+                List.copyOf(comments)
+        );
+    }
+
+    private static void addComment(
+            List<AiFeedbackInput.CommentEvidence> target,
+            String category,
+            String rawComment
+    ) {
+        if (rawComment == null
+                || rawComment.isBlank()
+                || rawComment.trim().length() <= 3) {
+            return;
+        }
+
+        String safe = PiiStripper.strip(rawComment.trim());
+
+        if (safe != null && safe.trim().length() > 3) {
+            target.add(new AiFeedbackInput.CommentEvidence(
+                    "",
+                    category,
+                    safe.trim()
+            ));
+        }
+    }
+
+    private static AiFeedbackInput.RatingAggregate overallRating(
+            List<Feedback> feedback
+    ) {
+        long sum = 0;
+
+        for (Feedback item : feedback) {
+            sum += item.getRating();
+        }
+
+        int count = feedback.size();
+
+        return new AiFeedbackInput.RatingAggregate(
+                count == 0 ? 0.0 : (double) sum / count,
+                count
+        );
+    }
+
+    private static AiFeedbackInput.RatingAggregate aggregateRating(
+            List<Feedback> feedback,
+            Function<Feedback, Short> ratingGetter
+    ) {
+        long sum = 0;
+        int count = 0;
+
+        for (Feedback item : feedback) {
+            Short rating = ratingGetter.apply(item);
+
+            if (rating != null) {
+                sum += rating;
+                count++;
+            }
+        }
+
+        return new AiFeedbackInput.RatingAggregate(
+                count == 0 ? 0.0 : (double) sum / count,
+                count
+        );
+    }
+
+    private static List<String> commentTexts(AiFeedbackInput input) {
+        return input.comments().stream()
+                .map(AiFeedbackInput.CommentEvidence::text)
+                .toList();
+    }
+
+    private static String hash(AiFeedbackInput input) {
+        try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
 
-            digest.update(
-                    (REPORT_VERSION + "|").getBytes(StandardCharsets.UTF_8)
-            );
+            updateDigest(digest, REPORT_VERSION);
+            updateDigest(digest, Integer.toString(input.excludedCommentCount()));
 
-            sorted.forEach(comment -> {
-                digest.update(comment.getBytes(StandardCharsets.UTF_8));
-                digest.update((byte) '\n');
-            });
+            updateRatingDigest(digest, "overall", input.overall());
+            updateRatingDigest(digest, "food", input.food());
+            updateRatingDigest(digest, "service", input.service());
+            updateRatingDigest(digest, "ambience", input.ambience());
+
+            List<AiFeedbackInput.CommentEvidence> sorted =
+                    input.comments().stream()
+                            .sorted(
+                                    Comparator.comparing(
+                                            AiFeedbackInput.CommentEvidence::category
+                                    ).thenComparing(
+                                            AiFeedbackInput.CommentEvidence::text
+                                    )
+                            )
+                            .toList();
+
+            for (AiFeedbackInput.CommentEvidence comment : sorted) {
+                updateDigest(digest, comment.category());
+                updateDigest(digest, comment.text());
+            }
 
             return HexFormat.of().formatHex(digest.digest());
 
@@ -813,5 +1034,27 @@ public class AiSummaryService {
                     ex
             );
         }
+    }
+
+    private static void updateRatingDigest(
+            MessageDigest digest,
+            String category,
+            AiFeedbackInput.RatingAggregate rating
+    ) {
+        updateDigest(digest, category);
+        updateDigest(digest, Integer.toString(rating.ratingCount()));
+        updateDigest(digest, Double.toString(rating.averageRating()));
+    }
+
+    private static void updateDigest(MessageDigest digest, String value) {
+        byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+
+        digest.update(
+                ByteBuffer.allocate(Integer.BYTES)
+                        .putInt(bytes.length)
+                        .array()
+        );
+
+        digest.update(bytes);
     }
 }

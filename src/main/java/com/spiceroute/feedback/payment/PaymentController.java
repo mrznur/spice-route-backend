@@ -1,6 +1,7 @@
 package com.spiceroute.feedback.payment;
 
 import java.net.URI;
+import java.util.UUID;
 
 import jakarta.validation.Valid;
 
@@ -36,6 +37,14 @@ public class PaymentController {
             @RequestHeader("Idempotency-Key") String idempotencyKey
     ) {
         return service.startGrowthCheckout(request, idempotencyKey);
+    }
+
+    @PostMapping("/{paymentId}/recover")
+    @PreAuthorize("hasRole('OWNER')")
+    public CheckoutResponse recoverPayment(
+            @PathVariable UUID paymentId
+    ) {
+        return service.recoverPayment(paymentId);
     }
 
     @GetMapping("/me")

@@ -270,7 +270,7 @@ class AiSummaryQuotaTest {
                   "praises": [
                     {
                       "finding": "My name is John Doe; call 01712345678",
-                      "mentionCount": 1,
+                      "supportingCommentIds": [],
                       "examples": []
                     }
                   ],
@@ -355,7 +355,6 @@ class AiSummaryQuotaTest {
                   "praises": [
                     {
                       "finding": "Great food",
-                      "mentionCount": 1,
                       "examples": ["The food was excellent."]
                     }
                   ],
@@ -382,6 +381,7 @@ class AiSummaryQuotaTest {
         assertEquals("positive", response.overallSentiment());
         assertEquals(1, response.praises().size());
         assertEquals("Great food", response.praises().get(0).finding());
+        assertEquals(0, response.praises().get(0).mentionCount());
 
         verify(transactionService, never()).reserveQuota(
                 any(UUID.class),
@@ -453,6 +453,92 @@ class AiSummaryQuotaTest {
         when(branch.getRestaurantId()).thenReturn(restaurantId);
         when(branches.findById(branchId))
                 .thenReturn(Optional.of(branch));
+    }
+
+    @Test
+    void assignsStableEvidenceIdsWhenFeedbackRepositoryOrderChanges() {
+        UUID restaurantId = UUID.randomUUID();
+        UUID branchId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        UUID reservationId = UUID.randomUUID();
+
+        authenticateOwner(userId, restaurantId);
+        mockBranch(restaurantId, branchId);
+        mockCacheMiss(restaurantId, branchId);
+
+        List<Feedback> firstOrder = List.of(
+                feedback("The food was excellent."),
+                feedback("Service was very friendly."),
+                feedback("The restaurant was clean."),
+                feedback("The food arrived quickly."),
+                feedback("Prices were reasonable.")
+        );
+
+        List<Feedback> reversedOrder = List.of(
+                firstOrder.get(4),
+                firstOrder.get(3),
+                firstOrder.get(2),
+                firstOrder.get(1),
+                firstOrder.get(0)
+        );
+
+        when(feedbacks.findAll(
+                org.mockito.ArgumentMatchers
+                        .<org.springframework.data.jpa.domain.Specification<Feedback>>any()
+        )).thenReturn(firstOrder, reversedOrder);
+
+        when(transactionService.reserveQuota(
+                eq(restaurantId),
+                eq(branchId),
+                any(LocalDate.class),
+                any(LocalDate.class),
+                anyString(),
+                eq(false)
+        )).thenReturn(new AiSummaryTransactionService.ReservationResult(
+                null,
+                reservationId
+        ));
+
+        String validJson = """
+                {
+                  "overallSentiment": "positive",
+                  "praises": [],
+                  "complaints": [],
+                  "recurringIssues": [],
+                  "suggestions": []
+                }
+                """;
+
+        String[] capturedPrompts = new String[2];
+        int[] promptIndex = {0};
+
+        when(aiProvider.generate(anyString())).thenAnswer(invocation -> {
+            capturedPrompts[promptIndex[0]++] = invocation.getArgument(0);
+            return new AiGenerationResult(validJson, 100, 50);
+        });
+
+        AiSummary savedSummary = mockSavedSummary(branchId);
+
+        when(transactionService.completeReservation(
+                eq(reservationId),
+                any(AiSummary.class),
+                eq(100),
+                eq(50)
+        )).thenReturn(savedSummary);
+
+        aiSummaryService.summarise(request(branchId));
+        aiSummaryService.summarise(request(branchId));
+
+        assertEquals(2, promptIndex[0]);
+        assertEquals(capturedPrompts[0], capturedPrompts[1]);
+
+        String prompt = capturedPrompts[0];
+
+        assertTrue(prompt.contains("[C1] [general] Prices were reasonable."));
+        assertTrue(prompt.contains("[C2] [general] Service was very friendly."));
+        assertTrue(prompt.contains("[C3] [general] The food arrived quickly."));
+        assertTrue(prompt.contains("[C4] [general] The food was excellent."));
+        assertTrue(prompt.contains("[C5] [general] The restaurant was clean."));
     }
 
     private void mockFeedback() {

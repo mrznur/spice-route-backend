@@ -1,4 +1,3 @@
-
 package com.spiceroute.feedback.ai;
 
 import java.time.Instant;
@@ -12,6 +11,8 @@ public record AiSummaryResponse(
         LocalDate dateFrom,
         LocalDate dateTo,
         int commentCount,
+        int analysedCommentCount,
+        int excludedCommentCount,
         boolean cached,
         Instant generatedAt,
 
@@ -29,8 +30,86 @@ public record AiSummaryResponse(
         CategoryInsights categoryInsights,
         List<ActionPlanItem> actionPlan,
         List<BusinessOpportunity> businessOpportunities,
-        List<String> dataLimitations
+        List<String> dataLimitations,
+
+        // Measured numerical evidence, separate from written feedback.
+        RatingEvidenceSummary ratingEvidence
 ) {
+
+    /**
+     * Backward-compatible constructor for existing callers.
+     */
+    public AiSummaryResponse(
+            UUID summaryId,
+            UUID branchId,
+            LocalDate dateFrom,
+            LocalDate dateTo,
+            int commentCount,
+            boolean cached,
+            Instant generatedAt,
+            String overallSentiment,
+            List<Finding> praises,
+            List<ComplaintFinding> complaints,
+            List<String> recurringIssues,
+            List<String> suggestions,
+            String executiveOverview,
+            SentimentAnalysis sentimentAnalysis,
+            List<RootCause> rootCauseAnalysis,
+            CategoryInsights categoryInsights,
+            List<ActionPlanItem> actionPlan,
+            List<BusinessOpportunity> businessOpportunities,
+            List<String> dataLimitations
+    ) {
+        this(
+                summaryId,
+                branchId,
+                dateFrom,
+                dateTo,
+                commentCount,
+                commentCount,
+                0,
+                cached,
+                generatedAt,
+                overallSentiment,
+                praises,
+                complaints,
+                recurringIssues,
+                suggestions,
+                executiveOverview,
+                sentimentAnalysis,
+                rootCauseAnalysis,
+                categoryInsights,
+                actionPlan,
+                businessOpportunities,
+                dataLimitations,
+                RatingEvidenceSummary.empty()
+        );
+    }
+
+    public record RatingEvidenceSummary(
+            RatingEvidence overall,
+            RatingEvidence food,
+            RatingEvidence service,
+            RatingEvidence ambience
+    ) {
+        public static RatingEvidenceSummary empty() {
+            return new RatingEvidenceSummary(
+                    RatingEvidence.empty(),
+                    RatingEvidence.empty(),
+                    RatingEvidence.empty(),
+                    RatingEvidence.empty()
+            );
+        }
+    }
+
+    public record RatingEvidence(
+            Double averageRating,
+            int ratingCount
+    ) {
+        public static RatingEvidence empty() {
+            return new RatingEvidence(null, 0);
+        }
+    }
 
     public record Finding(
             String finding,

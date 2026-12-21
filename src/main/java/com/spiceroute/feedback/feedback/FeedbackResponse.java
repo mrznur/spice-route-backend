@@ -1,4 +1,3 @@
-
 package com.spiceroute.feedback.feedback;
 
 import com.spiceroute.feedback.domain.Feedback;
@@ -17,8 +16,37 @@ public record FeedbackResponse(
         String customerPhone,
         boolean anonymous,
         String language,
-        Instant createdAt
+        Instant createdAt,
+        Short foodRating,
+        String foodComment,
+        Short serviceRating,
+        String serviceComment,
+        Short ambienceRating,
+        String ambienceComment
 ) {
+    /**
+     * Backward-compatible constructor for existing callers.
+     */
+    public FeedbackResponse(
+            UUID id,
+            UUID branchId,
+            UUID tableId,
+            String tableLabel,
+            short rating,
+            String comment,
+            String customerName,
+            String customerPhone,
+            boolean anonymous,
+            String language,
+            Instant createdAt
+    ) {
+        this(
+                id, branchId, tableId, tableLabel, rating, comment,
+                customerName, customerPhone, anonymous, language, createdAt,
+                null, null, null, null, null, null
+        );
+    }
+
     /**
      * Public submission response.
      * Never expose table labels or customer contact details here.
@@ -35,7 +63,13 @@ public record FeedbackResponse(
                 null,
                 feedback.isAnonymous(),
                 feedback.getLanguage(),
-                feedback.getCreatedAt()
+                feedback.getCreatedAt(),
+                feedback.getFoodRating(),
+                feedback.getFoodComment(),
+                feedback.getServiceRating(),
+                feedback.getServiceComment(),
+                feedback.getAmbienceRating(),
+                feedback.getAmbienceComment()
         );
     }
 
@@ -58,7 +92,13 @@ public record FeedbackResponse(
                 feedback.isAnonymous() ? null : feedback.getCustomerPhone(),
                 feedback.isAnonymous(),
                 feedback.getLanguage(),
-                feedback.getCreatedAt()
+                feedback.getCreatedAt(),
+                feedback.getFoodRating(),
+                feedback.getFoodComment(),
+                feedback.getServiceRating(),
+                feedback.getServiceComment(),
+                feedback.getAmbienceRating(),
+                feedback.getAmbienceComment()
         );
     }
 }

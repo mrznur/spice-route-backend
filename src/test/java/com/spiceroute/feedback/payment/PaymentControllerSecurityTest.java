@@ -260,6 +260,43 @@ class PaymentControllerSecurityTest {
     }
 
     @Test
+    void unauthenticatedUserCannotRecoverPayment() throws Exception {
+        mockMvc.perform(withCsrf(post("/api/payments/" + UUID.randomUUID() + "/recover")))
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(paymentService);
+    }
+
+    @Test
+    void ownerCanRecoverPayment() throws Exception {
+        UUID paymentId = UUID.randomUUID();
+
+        mockMvc.perform(withCsrf(post("/api/payments/" + paymentId + "/recover"))
+                        .cookie(accessCookie(Role.OWNER)))
+                .andExpect(status().isOk());
+
+        verify(paymentService).recoverPayment(paymentId);
+    }
+
+    @Test
+    void managerCannotRecoverPayment() throws Exception {
+        mockMvc.perform(withCsrf(post("/api/payments/" + UUID.randomUUID() + "/recover"))
+                        .cookie(accessCookie(Role.MANAGER)))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(paymentService);
+    }
+
+    @Test
+    void superAdminCannotRecoverPayment() throws Exception {
+        mockMvc.perform(withCsrf(post("/api/payments/" + UUID.randomUUID() + "/recover"))
+                        .cookie(accessCookie(Role.SUPER_ADMIN)))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(paymentService);
+    }
+
+    @Test
     void successCallbackVerifiesPaymentAndRedirects() throws Exception {
         when(paymentService.verifyCallback("TX-123", "VAL-123"))
                 .thenReturn("success");
