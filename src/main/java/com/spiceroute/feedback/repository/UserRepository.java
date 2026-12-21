@@ -31,6 +31,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
     Optional<User> findByIdAndRole(UUID id, Role role);
     long countByRestaurantIdAndRoleAndActiveTrue(UUID restaurantId, Role role);
+    long countByRoleAndActiveTrue(Role role);
 
     Optional<User> findByVerificationTokenHash(String tokenHash);
 

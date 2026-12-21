@@ -57,4 +57,17 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
             PaymentStatus status,
             Pageable pageable
     );
+
+    @Query("""
+            SELECT p FROM Payment p
+            WHERE (:status IS NULL OR p.status = :status)
+              AND (:restaurantId IS NULL OR p.restaurantId = :restaurantId)
+              AND (:transactionId IS NULL OR p.merchantTransactionId = :transactionId)
+            """)
+    Page<Payment> findAllForAdmin(
+            @Param("status") PaymentStatus status,
+            @Param("restaurantId") UUID restaurantId,
+            @Param("transactionId") String transactionId,
+            Pageable pageable
+    );
 }

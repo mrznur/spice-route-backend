@@ -1,6 +1,7 @@
 
 package com.spiceroute.feedback.admin;
 
+import com.spiceroute.feedback.auth.RefreshTokenRevocationService;
 import com.spiceroute.feedback.branch.BranchRequest;
 import com.spiceroute.feedback.branch.BranchResponse;
 import com.spiceroute.feedback.common.ApiException;
@@ -8,10 +9,15 @@ import com.spiceroute.feedback.domain.Branch;
 import com.spiceroute.feedback.domain.DiningTable;
 import com.spiceroute.feedback.domain.Restaurant;
 import com.spiceroute.feedback.domain.RestaurantStatus;
+import com.spiceroute.feedback.domain.Role;
+import com.spiceroute.feedback.domain.User;
 import com.spiceroute.feedback.repository.BranchRepository;
 import com.spiceroute.feedback.repository.DiningTableRepository;
 import com.spiceroute.feedback.repository.RestaurantRepository;
+import com.spiceroute.feedback.repository.UserRepository;
 import com.spiceroute.feedback.subscription.SubscriptionLimitService;
+import com.spiceroute.feedback.security.CurrentUser;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,19 +33,25 @@ public class AdminService {
     private final BranchRepository branches;
     private final DiningTableRepository tables;
     private final SubscriptionLimitService subscriptionLimits;
+    private final UserRepository users;
+    private final RefreshTokenRevocationService refreshTokens;
 
     public AdminService(
             AdminRepository adminRepo,
             RestaurantRepository restaurants,
             BranchRepository branches,
             DiningTableRepository tables,
-            SubscriptionLimitService subscriptionLimits
+            SubscriptionLimitService subscriptionLimits,
+            UserRepository users,
+            RefreshTokenRevocationService refreshTokens
     ) {
         this.adminRepo = adminRepo;
         this.restaurants = restaurants;
         this.branches = branches;
         this.tables = tables;
         this.subscriptionLimits = subscriptionLimits;
+        this.users = users;
+        this.refreshTokens = refreshTokens;
     }
 
     /** B2.2 — All restaurants with owner info, branch count, feedback count. */
@@ -86,6 +98,67 @@ public class AdminService {
         return adminRepo.listUsers().stream()
                 .map(AdminUserResponse::from)
                 .toList();
+    }
+
+    /** Activate or deactivate a platform user. */
+    @Transactional
+    public void updateUserStatus(UUID userId, boolean active) {
+        User user = users.findById(userId)
+                .orElseThrow(() -> new ApiException(
+                        HttpStatus.NOT_FOUND, "User not found"));
+
+        if (!active && CurrentUser.get().userId().equals(userId)) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "You cannot deactivate your own account");
+        }
+
+        if (!active) {
+            protectLastActiveSuperAdmin(user);
+        }
+
+        user.setActive(active);
+        users.save(user);
+
+        if (!active) {
+            refreshTokens.revokeAllForUser(userId);
+        }
+    }
+
+    /** Permanently delete a user without deleting their restaurant or billing history. */
+    @Transactional
+    public void deleteUser(UUID userId) {
+        if (CurrentUser.get().userId().equals(userId)) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "You cannot delete your own account");
+        }
+
+        User user = users.findById(userId)
+                .orElseThrow(() -> new ApiException(
+                        HttpStatus.NOT_FOUND, "User not found"));
+
+        protectLastActiveSuperAdmin(user);
+
+        try {
+            users.delete(user);
+            users.flush();
+        } catch (DataIntegrityViolationException ex) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "This user is referenced by payment or other protected records. "
+                            + "Deactivate the account instead; financial history is preserved.");
+        }
+    }
+
+    private void protectLastActiveSuperAdmin(User user) {
+        if (user.getRole() == Role.SUPER_ADMIN
+                && user.isActive()
+                && users.countByRoleAndActiveTrue(Role.SUPER_ADMIN) <= 1) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "The last active Super Admin cannot be deactivated or deleted");
+        }
     }
 
     /** List branches belonging to a selected restaurant. */

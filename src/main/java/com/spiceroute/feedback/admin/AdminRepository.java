@@ -75,7 +75,7 @@ public class AdminRepository {
                         rs.getLong("feedback_today")));
     }
 
-    /** All users across the platform with their restaurant name. */
+    /** All platform users with restaurant and subscription plan information. */
     public List<AdminUserRow> listUsers() {
         String sql = """
                 SELECT u.id,
@@ -84,9 +84,14 @@ public class AdminRepository {
                        u.role,
                        u.is_active,
                        u.created_at,
-                       r.name AS restaurant_name
+                       r.name AS restaurant_name,
+                       sp.name AS plan_name,
+                       sp.code AS plan_code,
+                       s.status AS subscription_status
                 FROM users u
                 LEFT JOIN restaurants r ON r.id = u.restaurant_id
+                LEFT JOIN subscriptions s ON s.restaurant_id = r.id
+                LEFT JOIN subscription_plans sp ON sp.id = s.plan_id
                 ORDER BY u.created_at DESC
                 """;
         return jdbc.query(sql, new MapSqlParameterSource(), (rs, i) ->
@@ -97,7 +102,10 @@ public class AdminRepository {
                         rs.getString("role"),
                         rs.getBoolean("is_active"),
                         rs.getTimestamp("created_at").toInstant(),
-                        rs.getString("restaurant_name")));
+                        rs.getString("restaurant_name"),
+                        rs.getString("plan_name"),
+                        rs.getString("plan_code"),
+                        rs.getString("subscription_status")));
     }
 
     /* ── Internal row types (package-private — only used by AdminService) ── */
@@ -109,6 +117,9 @@ public class AdminRepository {
     record AdminStatsRow(long restaurantCount, long userCount,
                          long feedbackTotal, long feedbackToday) {}
 
-    record AdminUserRow(UUID id, String name, String email, String role,
-                        boolean active, Instant createdAt, String restaurantName) {}
+    record AdminUserRow(
+            UUID id, String name, String email, String role,
+            boolean active, Instant createdAt, String restaurantName,
+            String planName, String planCode, String subscriptionStatus
+    ) {}
 }

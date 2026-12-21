@@ -12,11 +12,15 @@ public record AdminUserResponse(
         String role,
         boolean active,
         Instant createdAt,
-        String restaurantName
+        String restaurantName,
+        String planName,
+        String planCode,
+        String subscriptionStatus
 ) {
     static AdminUserResponse from(AdminUserRow r) {
         return new AdminUserResponse(
                 r.id(), r.name(), r.email(), r.role(),
-                r.active(), r.createdAt(), r.restaurantName());
+                r.active(), r.createdAt(), r.restaurantName(),
+                r.planName(), r.planCode(), r.subscriptionStatus());
     }
 }

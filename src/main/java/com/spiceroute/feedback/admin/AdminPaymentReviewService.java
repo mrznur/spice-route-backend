@@ -62,6 +62,46 @@ public class AdminPaymentReviewService {
         );
     }
 
+
+    @Transactional(readOnly = true)
+    public AdminPaymentReviewPageResponse listAllPayments(
+            int page,
+            int size,
+            PaymentStatus status,
+            UUID restaurantId,
+            String transactionId
+    ) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(1, Math.min(size, 50));
+        String safeTransactionId = transactionId == null || transactionId.isBlank()
+                ? null
+                : transactionId.trim();
+
+        Page<Payment> result = payments.findAllForAdmin(
+                status,
+                restaurantId,
+                safeTransactionId,
+                PageRequest.of(
+                        safePage,
+                        safeSize,
+                        Sort.by(
+                                Sort.Order.desc("createdAt"),
+                                Sort.Order.desc("id")
+                        )
+                )
+        );
+
+        return new AdminPaymentReviewPageResponse(
+                result.getContent().stream()
+                        .map(this::toResponse)
+                        .toList(),
+                result.getTotalElements(),
+                result.getTotalPages(),
+                safePage,
+                safeSize
+        );
+    }
+
     @Transactional(readOnly = true)
     public AdminPaymentReviewResponse getPayment(UUID paymentId) {
         Payment payment = payments.findById(paymentId)

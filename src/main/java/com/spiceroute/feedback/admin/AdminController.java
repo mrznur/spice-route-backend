@@ -1,6 +1,7 @@
 
 package com.spiceroute.feedback.admin;
 
+import com.spiceroute.feedback.domain.PaymentStatus;
 import com.spiceroute.feedback.branch.BranchRequest;
 import com.spiceroute.feedback.branch.BranchResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -30,6 +31,24 @@ public class AdminController {
 
 
     /** Paginated queue of payments awaiting super-admin review. */
+
+    @GetMapping("/payments")
+    public AdminPaymentReviewPageResponse allPayments(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(required = false) PaymentStatus status,
+            @RequestParam(required = false) UUID restaurantId,
+            @RequestParam(required = false) String transactionId
+    ) {
+        return paymentReviews.listAllPayments(
+                page,
+                size,
+                status,
+                restaurantId,
+                transactionId
+        );
+    }
+
     @GetMapping("/payments/review")
     public AdminPaymentReviewPageResponse paymentReviewQueue(
             @RequestParam(defaultValue = "0") int page,
@@ -88,6 +107,20 @@ public class AdminController {
     @GetMapping("/users")
     public List<AdminUserResponse> listUsers() {
         return service.listUsers();
+    }
+
+    /** Activate or deactivate a platform user. */
+    @PatchMapping("/users/{id}/status")
+    public void updateUserStatus(
+            @PathVariable UUID id,
+            @Valid @RequestBody UpdateAdminUserStatusRequest req) {
+        service.updateUserStatus(id, req.active());
+    }
+
+    /** Permanently delete a platform user when no protected records reference them. */
+    @DeleteMapping("/users/{id}")
+    public void deleteUser(@PathVariable UUID id) {
+        service.deleteUser(id);
     }
 
     /** List branches for a selected restaurant. */
