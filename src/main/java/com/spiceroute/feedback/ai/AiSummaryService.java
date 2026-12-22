@@ -1,8 +1,6 @@
 
 package com.spiceroute.feedback.ai;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.spiceroute.feedback.branch.BranchService;
 import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.domain.AiSummary;
@@ -26,11 +24,8 @@ import java.security.MessageDigest;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.ArrayList;
 import java.util.HexFormat;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
@@ -42,9 +37,6 @@ public class AiSummaryService {
 
     private static final int MIN_COMMENTS = 5;
     private static final int MAX_RANGE_DAYS = 365;
-    private static final int MAX_EXAMPLES_PER_FINDING = 3;
-    private static final int MAX_FINDINGS_PER_SECTION = 10;
-    private static final int MAX_TEXT_ITEMS = 10;
 
     /*
      * Increment this whenever the report schema or prompt changes
@@ -60,8 +52,8 @@ public class AiSummaryService {
     private final AiSummaryTransactionService transactionService;
     private final SubscriptionLimitService subscriptionLimits;
     private final ZoneId zone;
+    private final AiSummaryResultMapper resultMapper;
 
-    private final ObjectMapper mapper = new ObjectMapper();
 
     public AiSummaryService(
             FeedbackRepository feedbacks,
@@ -71,6 +63,7 @@ public class AiSummaryService {
             AiProvider aiProvider,
             AiSummaryTransactionService transactionService,
             SubscriptionLimitService subscriptionLimits,
+            AiSummaryResultMapper resultMapper,
             @Value("${app.timezone:Asia/Dhaka}") String timezone
     ) {
         this.feedbacks = feedbacks;
@@ -80,6 +73,7 @@ public class AiSummaryService {
         this.aiProvider = aiProvider;
         this.transactionService = transactionService;
         this.subscriptionLimits = subscriptionLimits;
+        this.resultMapper = resultMapper;
         this.zone = ZoneId.of(timezone);
     }
 
@@ -201,7 +195,7 @@ public class AiSummaryService {
                 req.dateTo()
         );
 
-        return toResponse(cached.get(), true, stripped);
+        return resultMapper.toResponse(cached.get(), true, stripped);
     }
 }
 
@@ -221,7 +215,7 @@ public class AiSummaryService {
                     restaurantId
             );
 
-            return toResponse(
+            return resultMapper.toResponse(
                     reservation.cachedSummary(),
                     true,
                     stripped
@@ -235,7 +229,7 @@ public class AiSummaryService {
 
             AiGenerationResult result = aiProvider.generate(prompt);
 
-            String safeResult = sanitizeResult(
+            String safeResult = resultMapper.sanitizeResult(
                     result.text(),
                     stripped
             );
@@ -258,7 +252,7 @@ public class AiSummaryService {
                     result.outputTokens()
             );
 
-            return toResponse(savedSummary, false, stripped);
+            return resultMapper.toResponse(savedSummary, false, stripped);
 
         } catch (RuntimeException ex) {
             try {
@@ -275,516 +269,6 @@ public class AiSummaryService {
             }
 
             throw ex;
-        }
-    }
-
-    /**
-     * Validates model output and persists only the supported schema.
-     */
-    private String sanitizeResult(
-            String rawResult,
-            List<String> sourceComments
-    ) {
-        try {
-            JsonNode root = mapper.readTree(rawResult);
-
-            if (root == null || !root.isObject()) {
-                throw new IllegalArgumentException(
-                        "AI result must be a JSON object"
-                );
-            }
-
-            String sentiment = normalizeEnum(
-                    root.path("overallSentiment").asText("mixed"),
-                    Set.of("positive", "mixed", "negative"),
-                    "mixed"
-            );
-
-            var safe = mapper.createObjectNode();
-
-            safe.put("overallSentiment", sentiment);
-            safe.put(
-                    "executiveOverview",
-                    safeText(root.path("executiveOverview").asText(""))
-            );
-
-            safe.set(
-                    "sentimentAnalysis",
-                    mapper.valueToTree(parseSentiment(root.path("sentimentAnalysis")))
-            );
-
-            safe.set(
-                    "praises",
-                    mapper.valueToTree(parseFindings(
-                            root.path("praises"),
-                            sourceComments
-                    ))
-            );
-
-            safe.set(
-                    "complaints",
-                    mapper.valueToTree(parseComplaints(
-                            root.path("complaints"),
-                            sourceComments
-                    ))
-            );
-
-            safe.set(
-                    "rootCauseAnalysis",
-                    mapper.valueToTree(parseRootCauses(
-                            root.path("rootCauseAnalysis")
-                    ))
-            );
-
-            safe.set(
-                    "categoryInsights",
-                    mapper.valueToTree(parseCategoryInsights(
-                            root.path("categoryInsights"),
-                            sourceComments
-                    ))
-            );
-
-            safe.set(
-                    "actionPlan",
-                    mapper.valueToTree(parseActionPlan(
-                            root.path("actionPlan")
-                    ))
-            );
-
-            safe.set(
-                    "businessOpportunities",
-                    mapper.valueToTree(parseBusinessOpportunities(
-                            root.path("businessOpportunities")
-                    ))
-            );
-
-            safe.set(
-                    "recurringIssues",
-                    mapper.valueToTree(parseTextList(
-                            root.path("recurringIssues")
-                    ))
-            );
-
-            safe.set(
-                    "suggestions",
-                    mapper.valueToTree(parseTextList(
-                            root.path("suggestions")
-                    ))
-            );
-
-            safe.set(
-                    "dataLimitations",
-                    mapper.valueToTree(parseTextList(
-                            root.path("dataLimitations")
-                    ))
-            );
-
-            return mapper.writeValueAsString(safe);
-
-        } catch (Exception ex) {
-            log.error("Could not validate AI summary output", ex);
-
-            throw new ApiException(
-                    HttpStatus.BAD_GATEWAY,
-                    "AI returned an invalid summary. Please try again."
-            );
-        }
-    }
-
-    private AiSummaryResponse.SentimentAnalysis parseSentiment(
-            JsonNode node
-    ) {
-        return new AiSummaryResponse.SentimentAnalysis(
-                parseTextList(node.path("positive")),
-                parseTextList(node.path("neutral")),
-                parseTextList(node.path("negative"))
-        );
-    }
-
-    private List<AiSummaryResponse.Finding> parseFindings(
-            JsonNode array,
-            List<String> sourceComments
-    ) {
-        List<AiSummaryResponse.Finding> findings = new ArrayList<>();
-
-        if (!array.isArray()) {
-            return findings;
-        }
-
-        Set<String> sourceSet = buildSourceSet(sourceComments);
-
-        array.forEach(node -> {
-            if (!node.isObject()
-                    || findings.size() >= MAX_FINDINGS_PER_SECTION) {
-                return;
-            }
-
-            String finding = safeText(node.path("finding").asText(""));
-
-            if (finding.isBlank()) {
-                return;
-            }
-
-            findings.add(new AiSummaryResponse.Finding(
-                    finding,
-                    safeMentionCount(node, sourceComments.size()),
-                    parseExamples(node.path("examples"), sourceSet)
-            ));
-        });
-
-        return findings;
-    }
-
-    private List<AiSummaryResponse.ComplaintFinding> parseComplaints(
-            JsonNode array,
-            List<String> sourceComments
-    ) {
-        List<AiSummaryResponse.ComplaintFinding> findings =
-                new ArrayList<>();
-
-        if (!array.isArray()) {
-            return findings;
-        }
-
-        Set<String> sourceSet = buildSourceSet(sourceComments);
-
-        array.forEach(node -> {
-            if (!node.isObject()
-                    || findings.size() >= MAX_FINDINGS_PER_SECTION) {
-                return;
-            }
-
-            String finding = safeText(node.path("finding").asText(""));
-
-            if (finding.isBlank()) {
-                return;
-            }
-
-            String severity = normalizeEnum(
-                    node.path("severity").asText("medium"),
-                    Set.of("low", "medium", "high"),
-                    "medium"
-            );
-
-            findings.add(new AiSummaryResponse.ComplaintFinding(
-                    finding,
-                    safeMentionCount(node, sourceComments.size()),
-                    parseExamples(node.path("examples"), sourceSet),
-                    severity
-            ));
-        });
-
-        return findings;
-    }
-
-    private List<AiSummaryResponse.RootCause> parseRootCauses(
-            JsonNode array
-    ) {
-        List<AiSummaryResponse.RootCause> values = new ArrayList<>();
-
-        if (!array.isArray()) {
-            return values;
-        }
-
-        array.forEach(node -> {
-            if (!node.isObject()
-                    || values.size() >= MAX_FINDINGS_PER_SECTION) {
-                return;
-            }
-
-            String issue = safeText(node.path("issue").asText(""));
-            String evidence = safeText(node.path("evidence").asText(""));
-            String cause = safeText(node.path("possibleCause").asText(""));
-
-            if (issue.isBlank() || evidence.isBlank()) {
-                return;
-            }
-
-            values.add(new AiSummaryResponse.RootCause(
-                    issue,
-                    evidence,
-                    cause,
-                    normalizeEnum(
-                            node.path("confidence").asText("low"),
-                            Set.of("low", "medium", "high"),
-                            "low"
-                    )
-            ));
-        });
-
-        return values;
-    }
-
-    private AiSummaryResponse.CategoryInsights parseCategoryInsights(
-            JsonNode node,
-            List<String> sourceComments
-    ) {
-        return new AiSummaryResponse.CategoryInsights(
-                parseFindings(node.path("foodAndMenu"), sourceComments),
-                parseFindings(node.path("service"), sourceComments),
-                parseFindings(node.path("pricingAndValue"), sourceComments),
-                parseFindings(
-                        node.path("ambienceAndCleanliness"),
-                        sourceComments
-                )
-        );
-    }
-
-    private List<AiSummaryResponse.ActionPlanItem> parseActionPlan(
-            JsonNode array
-    ) {
-        List<AiSummaryResponse.ActionPlanItem> values = new ArrayList<>();
-
-        if (!array.isArray()) {
-            return values;
-        }
-
-        array.forEach(node -> {
-            if (!node.isObject()
-                    || values.size() >= MAX_FINDINGS_PER_SECTION) {
-                return;
-            }
-
-            String title = safeText(node.path("title").asText(""));
-            String action = safeText(
-                    node.path("recommendedAction").asText("")
-            );
-
-            if (title.isBlank() || action.isBlank()) {
-                return;
-            }
-
-            values.add(new AiSummaryResponse.ActionPlanItem(
-                    title,
-                    safeText(node.path("problem").asText("")),
-                    safeText(node.path("evidence").asText("")),
-                    action,
-                    normalizeEnum(
-                            node.path("priority").asText("medium"),
-                            Set.of("critical", "high", "medium", "low"),
-                            "medium"
-                    ),
-                    safeText(node.path("expectedOutcome").asText("")),
-                    normalizeEnum(
-                            node.path("confidence").asText("low"),
-                            Set.of("low", "medium", "high"),
-                            "low"
-                    )
-            ));
-        });
-
-        return values;
-    }
-
-    private List<AiSummaryResponse.BusinessOpportunity>
-    parseBusinessOpportunities(JsonNode array) {
-        List<AiSummaryResponse.BusinessOpportunity> values =
-                new ArrayList<>();
-
-        if (!array.isArray()) {
-            return values;
-        }
-
-        array.forEach(node -> {
-            if (!node.isObject()
-                    || values.size() >= MAX_FINDINGS_PER_SECTION) {
-                return;
-            }
-
-            String opportunity = safeText(
-                    node.path("opportunity").asText("")
-            );
-
-            if (opportunity.isBlank()) {
-                return;
-            }
-
-            values.add(new AiSummaryResponse.BusinessOpportunity(
-                    opportunity,
-                    safeText(node.path("reason").asText("")),
-                    safeText(node.path("suggestedAction").asText(""))
-            ));
-        });
-
-        return values;
-    }
-
-    private List<String> parseTextList(JsonNode array) {
-        List<String> values = new ArrayList<>();
-
-        if (!array.isArray()) {
-            return values;
-        }
-
-        array.forEach(node -> {
-            if (!node.isTextual() || values.size() >= MAX_TEXT_ITEMS) {
-                return;
-            }
-
-            String value = safeText(node.asText());
-
-            if (!value.isBlank() && !values.contains(value)) {
-                values.add(value);
-            }
-        });
-
-        return values;
-    }
-
-    private List<String> parseExamples(
-            JsonNode examplesNode,
-            Set<String> sourceSet
-    ) {
-        List<String> examples = new ArrayList<>();
-
-        if (!examplesNode.isArray()) {
-            return examples;
-        }
-
-        examplesNode.forEach(exampleNode -> {
-            if (examples.size() >= MAX_EXAMPLES_PER_FINDING
-                    || !exampleNode.isTextual()) {
-                return;
-            }
-
-            String example = exampleNode.asText().trim();
-
-            if (example.isBlank()
-                    || !sourceSet.contains(normalizeQuote(example))) {
-                return;
-            }
-
-            if (examples.stream().noneMatch(existing ->
-                    normalizeQuote(existing).equals(normalizeQuote(example)))) {
-                examples.add(example);
-            }
-        });
-
-        return examples;
-    }
-
-    private Set<String> buildSourceSet(List<String> sourceComments) {
-        Set<String> sourceSet = new HashSet<>();
-
-        sourceComments.forEach(comment ->
-                sourceSet.add(normalizeQuote(comment))
-        );
-
-        return sourceSet;
-    }
-
-    private int safeMentionCount(
-            JsonNode node,
-            int sourceCommentCount
-    ) {
-        int count = node.path("mentionCount").asInt(0);
-
-        return Math.max(
-                0,
-                Math.min(count, sourceCommentCount)
-        );
-    }
-
-    private String safeText(String value) {
-        if (value == null || value.isBlank()) {
-            return "";
-        }
-
-        return PiiStripper.strip(value).trim();
-    }
-
-    private String normalizeEnum(
-            String value,
-            Set<String> allowed,
-            String fallback
-    ) {
-        String normalized = value == null
-                ? ""
-                : value.trim().toLowerCase(Locale.ROOT);
-
-        return allowed.contains(normalized)
-                ? normalized
-                : fallback;
-    }
-
-    private String normalizeQuote(String value) {
-        return value == null
-                ? ""
-                : value.trim()
-                        .replaceAll("\\s+", " ")
-                        .toLowerCase(Locale.ROOT);
-    }
-
-    /**
-     * Reads both new reports and older cached report JSON.
-     * Missing fields in older reports receive safe empty defaults.
-     */
-    private AiSummaryResponse toResponse(
-            AiSummary summary,
-            boolean cached,
-            List<String> sourceComments
-    ) {
-        try {
-            JsonNode root = mapper.readTree(summary.getResult());
-
-            if (root == null || !root.isObject()) {
-                throw new IllegalArgumentException(
-                        "Stored AI report is not a JSON object"
-                );
-            }
-
-            String sentiment = normalizeEnum(
-                    root.path("overallSentiment").asText("mixed"),
-                    Set.of("positive", "mixed", "negative"),
-                    "mixed"
-            );
-
-            return new AiSummaryResponse(
-                    summary.getId(),
-                    summary.getBranchId(),
-                    summary.getDateFrom(),
-                    summary.getDateTo(),
-                    summary.getCommentCount(),
-                    cached,
-                    summary.getCreatedAt(),
-
-                    sentiment,
-                    parseFindings(root.path("praises"), sourceComments),
-                    parseComplaints(root.path("complaints"), sourceComments),
-                    parseTextList(root.path("recurringIssues")),
-                    parseTextList(root.path("suggestions")),
-
-                    safeText(root.path("executiveOverview").asText("")),
-
-                    parseSentiment(root.path("sentimentAnalysis")),
-
-                    parseRootCauses(root.path("rootCauseAnalysis")),
-
-                    parseCategoryInsights(
-                            root.path("categoryInsights"),
-                            sourceComments
-                    ),
-
-                    parseActionPlan(root.path("actionPlan")),
-
-                    parseBusinessOpportunities(
-                            root.path("businessOpportunities")
-                    ),
-
-                    parseTextList(root.path("dataLimitations"))
-            );
-
-        } catch (Exception ex) {
-            log.error(
-                    "Failed to parse stored AI result for summary {}",
-                    summary.getId(),
-                    ex
-            );
-
-            throw new ApiException(
-                    HttpStatus.INTERNAL_SERVER_ERROR,
-                    "Could not parse AI summary result"
-            );
         }
     }
 
