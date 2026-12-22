@@ -1,13 +1,12 @@
-
 package com.spiceroute.feedback.feedback;
 
 import com.spiceroute.feedback.common.ApiException;
+import com.spiceroute.feedback.domain.Branch;
 import com.spiceroute.feedback.domain.DiningTable;
 import com.spiceroute.feedback.domain.Feedback;
 import com.spiceroute.feedback.domain.Role;
+import com.spiceroute.feedback.branch.BranchRepository;
 import com.spiceroute.feedback.table.DiningTableRepository;
-import com.spiceroute.feedback.feedback.FeedbackRepository;
-import com.spiceroute.feedback.feedback.FeedbackSpecs;
 import com.spiceroute.feedback.manager.ManagerBranchRepository;
 import com.spiceroute.feedback.security.AuthPrincipal;
 import com.spiceroute.feedback.security.CurrentUser;
@@ -21,22 +20,30 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 public class FeedbackService {
 
+    private static final Set<String> ALLOWED_LANGUAGES =
+            Set.of("en", "bn", "banglish");
+
     private final FeedbackRepository feedbacks;
     private final DiningTableRepository tables;
+    private final BranchRepository branches;
     private final ManagerBranchRepository managerBranches;
 
     public FeedbackService(
             FeedbackRepository feedbacks,
             DiningTableRepository tables,
+            BranchRepository branches,
             ManagerBranchRepository managerBranches
     ) {
         this.feedbacks = feedbacks;
         this.tables = tables;
+        this.branches = branches;
         this.managerBranches = managerBranches;
     }
 
@@ -293,5 +300,4 @@ public class FeedbackService {
             );
         }
     }
-
 }
