@@ -266,6 +266,74 @@ void doesNotCreateAnotherSessionWhenSameKeyHasNoGatewayRecord() {
     }
 
     @Test
+    void recoversPendingPaymentUsingExistingGatewayCheckout() {
+        UUID paymentId = UUID.randomUUID();
+        Payment payment = payment(PaymentStatus.PENDING, GATEWAY_URL);
+        when(payment.getId()).thenReturn(paymentId);
+
+        try (MockedStatic<CurrentUser> currentUser = mockCurrentUser()) {
+            when(workflow.findPaymentForRecovery(paymentId, RESTAURANT_ID))
+                    .thenReturn(payment);
+            when(gateway.queryTransaction(TRANSACTION_ID))
+                    .thenReturn(query("DONE", List.of(
+                            transaction(TRANSACTION_ID, "PENDING", null)
+                    )));
+
+            CheckoutResponse response = service.recoverPayment(paymentId);
+
+            assertEquals(paymentId, response.paymentId());
+            assertEquals("PENDING", response.status());
+            assertEquals(GATEWAY_URL, response.gatewayPageUrl());
+            verify(workflow).assertOwner(OWNER, RESTAURANT_ID);
+            verify(gateway).queryTransaction(TRANSACTION_ID);
+            verify(gateway, never())
+                    .createSession(any(), any(), any(), any(), any());
+        }
+    }
+
+    @Test
+    void refusesToRecoverPaymentThatIsNoLongerPending() {
+        UUID paymentId = UUID.randomUUID();
+        Payment payment = payment(PaymentStatus.VALID, GATEWAY_URL);
+
+        try (MockedStatic<CurrentUser> currentUser = mockCurrentUser()) {
+            when(workflow.findPaymentForRecovery(paymentId, RESTAURANT_ID))
+                    .thenReturn(payment);
+
+            ApiException exception = assertThrows(
+                    ApiException.class,
+                    () -> service.recoverPayment(paymentId)
+            );
+
+            assertEquals(HttpStatus.CONFLICT, exception.getStatus());
+            verify(gateway, never()).queryTransaction(any());
+        }
+    }
+
+    @Test
+    void recoveryMarksOnlyGatewayConfirmedFailureAsFailed() {
+        UUID paymentId = UUID.randomUUID();
+        Payment payment = payment(PaymentStatus.PENDING, GATEWAY_URL);
+        Payment failed = payment(PaymentStatus.FAILED, GATEWAY_URL);
+
+        try (MockedStatic<CurrentUser> currentUser = mockCurrentUser()) {
+            when(workflow.findPaymentForRecovery(paymentId, RESTAURANT_ID))
+                    .thenReturn(payment);
+            when(gateway.queryTransaction(TRANSACTION_ID))
+                    .thenReturn(query("DONE", List.of(
+                            transaction(TRANSACTION_ID, "FAILED", null)
+                    )));
+            when(workflow.findPaymentByTransactionId(TRANSACTION_ID))
+                    .thenReturn(failed);
+
+            CheckoutResponse response = service.recoverPayment(paymentId);
+
+            assertEquals("FAILED", response.status());
+            verify(workflow).markGatewayFailed(TRANSACTION_ID, "FAILED");
+        }
+    }
+
+    @Test
     void callbackWithMissingIdentifiersRemainsPending() {
         assertEquals("pending", service.verifyCallback(" ", "VAL-123"));
 
