@@ -2,7 +2,11 @@ package com.spiceroute.feedback.payment;
 
 import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.domain.*;
-import com.spiceroute.feedback.repository.*;
+import com.spiceroute.feedback.payment.PaymentRepository;
+import com.spiceroute.feedback.repository.RestaurantRepository;
+import com.spiceroute.feedback.repository.SubscriptionPlanRepository;
+import com.spiceroute.feedback.repository.SubscriptionRepository;
+import com.spiceroute.feedback.repository.UserRepository;
 import com.spiceroute.feedback.security.AuthPrincipal;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
