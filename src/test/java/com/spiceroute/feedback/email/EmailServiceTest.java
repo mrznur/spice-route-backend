@@ -1,12 +1,13 @@
-
 package com.spiceroute.feedback.email;
 
+import com.sun.net.httpserver.HttpServer;
 import jakarta.mail.BodyPart;
 import jakarta.mail.Multipart;
 import jakarta.mail.Part;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -15,7 +16,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
 
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.util.Properties;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -28,6 +32,7 @@ class EmailServiceTest {
 
     private MimeMessage mimeMessage;
     private EmailService emailService;
+    private HttpServer emailApiServer;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -38,10 +43,19 @@ class EmailServiceTest {
                 "noreply@spiceroute.com",
                 "https://spice-route-frontend-peach.vercel.app",
                 24L,
-                30L
+                30L,
+                "",
+                ""
         );
 
         when(mailSender.createMimeMessage()).thenReturn(mimeMessage);
+    }
+
+    @AfterEach
+    void tearDown() {
+        if (emailApiServer != null) {
+            emailApiServer.stop(0);
+        }
     }
 
     @Test
@@ -169,6 +183,85 @@ class EmailServiceTest {
 
         assertEquals("Failed to send email", exception.getMessage());
         assertNotNull(exception.getCause());
+    }
+
+    @Test
+    void emailBridgeSendsBothEmailBodiesWithoutUsingSmtp() throws Exception {
+        AtomicReference<String> requestBody = new AtomicReference<>();
+        startEmailApiServer(exchange -> {
+            requestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            byte[] response = "{\"success\":true}".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, response.length);
+            exchange.getResponseBody().write(response);
+            exchange.close();
+        });
+
+        EmailService bridgeService = createBridgeService();
+
+        bridgeService.sendVerificationEmail("owner@example.com", "Miraz", "verification-token");
+
+        String payload = requestBody.get();
+        assertNotNull(payload);
+        assertTrue(payload.contains("\"secret\":\"test-bridge-secret\""));
+        assertTrue(payload.contains("\"to\":\"owner@example.com\""));
+        assertTrue(payload.contains("\"subject\":\"Verify your Spice Route account\""));
+        assertTrue(payload.contains("\"htmlBody\""));
+        assertTrue(payload.contains("\"textBody\""));
+        verifyNoInteractions(mailSender);
+    }
+
+    @Test
+    void emailBridgeRejectingRequestThrowsEmailSendException() throws Exception {
+        startEmailApiServer(exchange -> {
+            byte[] response = "{\"success\":false}".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, response.length);
+            exchange.getResponseBody().write(response);
+            exchange.close();
+        });
+
+        EmailService bridgeService = createBridgeService();
+
+        assertThrows(
+                EmailService.EmailSendException.class,
+                () -> bridgeService.sendPasswordResetEmail("owner@example.com", "Miraz", "reset-token")
+        );
+        verifyNoInteractions(mailSender);
+    }
+
+    @Test
+    void configuringOnlyOneBridgeSettingFailsFast() {
+        assertThrows(
+                IllegalStateException.class,
+                () -> new EmailService(
+                        mailSender,
+                        "",
+                        "https://example.com",
+                        24L,
+                        30L,
+                        "https://example.com/exec",
+                        ""
+                )
+        );
+    }
+
+    private EmailService createBridgeService() {
+        return new EmailService(
+                mailSender,
+                "",
+                "https://spice-route-frontend-peach.vercel.app",
+                24L,
+                30L,
+                "http://localhost:" + emailApiServer.getAddress().getPort() + "/send",
+                "test-bridge-secret"
+        );
+    }
+
+    private void startEmailApiServer(com.sun.net.httpserver.HttpHandler handler) throws Exception {
+        emailApiServer = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        emailApiServer.createContext("/send", handler);
+        emailApiServer.start();
     }
 
     private String getBody(String mimeType) throws Exception {
