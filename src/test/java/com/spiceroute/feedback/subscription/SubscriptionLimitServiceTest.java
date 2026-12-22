@@ -6,8 +6,8 @@ import com.spiceroute.feedback.domain.Role;
 import com.spiceroute.feedback.domain.Subscription;
 import com.spiceroute.feedback.domain.SubscriptionPlan;
 import com.spiceroute.feedback.domain.SubscriptionStatus;
-import com.spiceroute.feedback.repository.BranchRepository;
-import com.spiceroute.feedback.repository.DiningTableRepository;
+import com.spiceroute.feedback.branch.BranchRepository;
+import com.spiceroute.feedback.table.DiningTableRepository;
 import com.spiceroute.feedback.auth.UserRepository;
 
 import org.junit.jupiter.api.BeforeEach;
