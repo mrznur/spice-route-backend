@@ -1,4 +1,4 @@
--- V17: Restaurant-wide menu catalog foundation.
+-- V18: Restaurant-wide menu catalog foundation.
 -- Categories and items are shared by all branches; branch overrides are added separately.
 CREATE TABLE menu_categories (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
