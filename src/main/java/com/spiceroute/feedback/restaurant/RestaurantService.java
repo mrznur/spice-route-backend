@@ -3,7 +3,7 @@ package com.spiceroute.feedback.restaurant;
 
 import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.domain.Restaurant;
-import com.spiceroute.feedback.repository.RestaurantRepository;
+import com.spiceroute.feedback.restaurant.RestaurantRepository;
 import com.spiceroute.feedback.security.CurrentUser;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
