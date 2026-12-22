@@ -395,6 +395,51 @@ class SubscriptionServiceTest {
         verify(subscriptions).save(existing);
     }
 
+
+    @Test
+    void expiredPaidGrowthSubscriptionReturnsToStarterWithoutScheduledCancellation() {
+        UUID restaurantId = UUID.randomUUID();
+        UUID growthId = UUID.randomUUID();
+        UUID starterId = UUID.randomUUID();
+
+        Subscription existing = subscription(
+                restaurantId,
+                growthId,
+                SubscriptionStatus.ACTIVE
+        );
+        existing.setCurrentPeriodEnd(Instant.now().minusSeconds(60));
+        existing.setCancelAtPeriodEnd(false);
+
+        SubscriptionPlan starter =
+                mockPlan(starterId, "STARTER", 0);
+        SubscriptionPlan growth =
+                mockPlan(growthId, "GROWTH", 14);
+
+        when(subscriptions.findByRestaurantIdForUpdate(restaurantId))
+                .thenReturn(Optional.of(existing));
+        when(plans.findByCodeAndActiveTrue("STARTER"))
+                .thenReturn(Optional.of(starter));
+        when(plans.findById(starterId))
+                .thenReturn(Optional.of(starter));
+        when(plans.findById(growthId))
+                .thenReturn(Optional.of(growth));
+        when(subscriptions.save(any(Subscription.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        SubscriptionResponse result =
+                service.getCurrentSubscription(restaurantId);
+
+        assertEquals(SubscriptionStatus.ACTIVE, result.status());
+        assertEquals(starterId, existing.getPlanId());
+        assertEquals("STARTER", result.plan().code());
+        assertFalse(result.cancelAtPeriodEnd());
+        assertNull(result.currentPeriodStart());
+        assertNull(result.currentPeriodEnd());
+        assertNotNull(result.cancelledAt());
+
+        verify(subscriptions).save(existing);
+    }
+
     @Test
     void grandfatheredSubscriptionCannotBeCancelled() {
         UUID restaurantId = UUID.randomUUID();
