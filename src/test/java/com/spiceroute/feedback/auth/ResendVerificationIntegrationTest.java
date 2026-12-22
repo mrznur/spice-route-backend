@@ -5,7 +5,6 @@ import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.config.BaseEmailIntegrationTest;
 import com.spiceroute.feedback.domain.Role;
 import com.spiceroute.feedback.domain.User;
-import com.spiceroute.feedback.repository.UserRepository;
 import com.spiceroute.feedback.security.JwtService;
 import jakarta.mail.internet.MimeMessage;
 import jakarta.mail.MessagingException;
