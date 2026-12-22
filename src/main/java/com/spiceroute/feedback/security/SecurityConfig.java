@@ -2,7 +2,7 @@
 package com.spiceroute.feedback.security;
 
 import com.spiceroute.feedback.repository.RestaurantRepository;
-import com.spiceroute.feedback.repository.UserRepository;
+import com.spiceroute.feedback.auth.UserRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
