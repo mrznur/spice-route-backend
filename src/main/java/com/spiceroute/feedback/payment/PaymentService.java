@@ -1,6 +1,7 @@
 
 package com.spiceroute.feedback.payment;
 
+import java.util.Locale;
 import java.util.UUID;
 
 import org.springframework.data.domain.Page;
@@ -230,7 +231,7 @@ public class PaymentService {
 }
         String gatewayStatus = record.status() == null
                 ? ""
-                : record.status().trim().toUpperCase();
+                : record.status().trim().toUpperCase(Locale.ROOT);
 
         if ("FAILED".equals(gatewayStatus)) {
             workflow.markGatewayFailed(
