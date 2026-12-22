@@ -19,7 +19,7 @@ import java.util.concurrent.TimeUnit;
 import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.domain.AiSummary;
 import com.spiceroute.feedback.domain.AiUsageLog;
-import com.spiceroute.feedback.repository.AiUsageLogRepository;
+import com.spiceroute.feedback.ai.AiUsageLogRepository;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
