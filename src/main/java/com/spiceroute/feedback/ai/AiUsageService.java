@@ -1,6 +1,6 @@
 package com.spiceroute.feedback.ai;
 
-import com.spiceroute.feedback.repository.AiUsageLogRepository;
+import com.spiceroute.feedback.ai.AiUsageLogRepository;
 import com.spiceroute.feedback.security.CurrentUser;
 
 import org.springframework.beans.factory.annotation.Value;
