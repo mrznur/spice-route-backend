@@ -122,21 +122,12 @@ class SmtpFailureIntegrationTest {
                 "Test Restaurant"
         );
 
-        // Should succeed (generic response) even though email fails
-        AuthResponse response = authService.registerOwner(request, clientIp);
-
-        // Should return 201 with user info but no tokens
-        assertNull(response.accessToken());
-        assertNull(response.refreshToken());
-        assertNotNull(response.user());
-        assertEquals(request.email(), response.user().email());
-        assertEquals(Role.OWNER, response.user().role());
-
-        // Account should be created as unverified
-        User user = userRepository.findByEmail(request.email()).orElseThrow();
-        assertFalse(user.isEmailVerified());
-        assertNotNull(user.getVerificationTokenHash());
-        assertNotNull(user.getVerificationTokenExpiresAt());
+        // Registration must fail rather than creating an account that cannot be verified.
+        assertThrows(
+                com.spiceroute.feedback.email.EmailService.EmailSendException.class,
+                () -> authService.registerOwner(request, clientIp)
+        );
+        assertTrue(userRepository.findByEmail(request.email()).isEmpty());
     }
 
     @Test
@@ -167,7 +158,10 @@ class SmtpFailureIntegrationTest {
                 "TestPassword123!",
                 "Test Restaurant"
         );
-        authService.registerOwner(registerRequest, clientIp);
+        assertThrows(
+                com.spiceroute.feedback.email.EmailService.EmailSendException.class,
+                () -> authService.registerOwner(registerRequest, clientIp)
+        );
 
         authService.requestPasswordReset("log-check-test@example.com", clientIp);
 
@@ -185,13 +179,11 @@ class SmtpFailureIntegrationTest {
                 "TestPassword123!",
                 "Test Restaurant"
         );
-        authService.registerOwner(request, clientIp);
-
-        // Account should be unverified
-        User user = userRepository.findByEmail(request.email()).orElseThrow();
-        assertFalse(user.isEmailVerified());
-        assertNotNull(user.getVerificationTokenHash());
-        assertNotNull(user.getVerificationTokenExpiresAt());
+        assertThrows(
+                com.spiceroute.feedback.email.EmailService.EmailSendException.class,
+                () -> authService.registerOwner(request, clientIp)
+        );
+        assertTrue(userRepository.findByEmail(request.email()).isEmpty());
     }
 
     @Test
