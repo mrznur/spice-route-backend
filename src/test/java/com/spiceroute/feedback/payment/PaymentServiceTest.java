@@ -12,6 +12,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 import com.spiceroute.feedback.common.ApiException;
@@ -330,6 +331,39 @@ void doesNotCreateAnotherSessionWhenSameKeyHasNoGatewayRecord() {
 
             assertEquals("FAILED", response.status());
             verify(workflow).markGatewayFailed(TRANSACTION_ID, "FAILED");
+        }
+    }
+
+    @Test
+    void recognizesLowercaseValidStatusUnderTurkishDefaultLocale() {
+        Payment payment = payment(PaymentStatus.PENDING, GATEWAY_URL);
+        Payment valid = payment(PaymentStatus.VALID, GATEWAY_URL);
+        SslCommerzValidationResponse validation = validatedResponse();
+        Locale originalLocale = Locale.getDefault();
+
+        try (MockedStatic<CurrentUser> currentUser = mockCurrentUser()) {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+            when(workflow.findIdempotentPayment(RESTAURANT_ID, "checkout-1"))
+                    .thenReturn(payment);
+            when(gateway.queryTransaction(TRANSACTION_ID))
+                    .thenReturn(query("DONE", List.of(
+                            transaction(TRANSACTION_ID, "valid", "VAL-123")
+                    )));
+            when(gateway.validateTransaction("VAL-123"))
+                    .thenReturn(validation);
+            when(workflow.finalizeValidation(
+                    TRANSACTION_ID, "VAL-123", validation
+            )).thenReturn("success");
+            when(workflow.findPaymentByTransactionId(TRANSACTION_ID))
+                    .thenReturn(valid);
+
+            CheckoutResponse response =
+                    service.startGrowthCheckout(request(), "checkout-1");
+
+            assertEquals("VALID", response.status());
+            verify(gateway).validateTransaction("VAL-123");
+        } finally {
+            Locale.setDefault(originalLocale);
         }
     }
 
