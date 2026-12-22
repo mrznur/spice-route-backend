@@ -5,7 +5,7 @@ import com.spiceroute.feedback.domain.RestaurantStatus;
 import com.spiceroute.feedback.domain.Role;
 import com.spiceroute.feedback.domain.User;
 import com.spiceroute.feedback.repository.RestaurantRepository;
-import com.spiceroute.feedback.repository.UserRepository;
+import com.spiceroute.feedback.auth.UserRepository;
 import com.spiceroute.feedback.security.JwtService;
 import com.spiceroute.feedback.security.SecurityConfig;
 
