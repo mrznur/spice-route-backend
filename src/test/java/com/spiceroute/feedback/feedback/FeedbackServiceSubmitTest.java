@@ -33,9 +33,8 @@ class FeedbackServiceSubmitTest {
     private DiningTableRepository tables;
     private BranchRepository branches;
     private RestaurantRepository restaurants;
-    private ManagerBranchRepository managerBranches;
-    private SlidingWindowRateLimiter limiter;
-    private FeedbackService service;
+        private SlidingWindowRateLimiter limiter;
+    private FeedbackSubmissionService service;
 
     private final UUID restaurantId = UUID.randomUUID();
     private final UUID branchId = UUID.randomUUID();
@@ -51,15 +50,13 @@ class FeedbackServiceSubmitTest {
         tables = mock(DiningTableRepository.class);
         branches = mock(BranchRepository.class);
         restaurants = mock(RestaurantRepository.class);
-        managerBranches = mock(ManagerBranchRepository.class);
         limiter = mock(SlidingWindowRateLimiter.class);
 
         when(limiter.tryAcquire(anyString(), anyInt(), any(Duration.class)))
                 .thenReturn(true);
 
-        service = new FeedbackService(
-                feedbacks, tables, branches, restaurants,
-                managerBranches, limiter, 5, 60
+        service = new FeedbackSubmissionService(
+                feedbacks, tables, branches, restaurants, limiter, 5, 60
         );
 
         table = new DiningTable();

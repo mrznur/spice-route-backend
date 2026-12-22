@@ -46,13 +46,7 @@ class FeedbackServiceAuthorizationTest {
     private BranchRepository branches;
 
     @Mock
-    private RestaurantRepository restaurants;
-
-    @Mock
     private ManagerBranchRepository managerBranches;
-
-    @Mock
-    private SlidingWindowRateLimiter limiter;
 
     private FeedbackService service;
 
@@ -70,11 +64,7 @@ class FeedbackServiceAuthorizationTest {
                 feedbacks,
                 tables,
                 branches,
-                restaurants,
-                managerBranches,
-                limiter,
-                5,
-                60
+                managerBranches
         );
 
         restaurantA = UUID.randomUUID();

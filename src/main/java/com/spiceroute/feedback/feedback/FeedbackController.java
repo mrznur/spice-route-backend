@@ -26,13 +26,16 @@ public class FeedbackController {
             Set.of("en", "bn", "banglish");
 
     private final FeedbackService service;
+    private final FeedbackSubmissionService submissionService;
     private final ZoneId zone;
 
     public FeedbackController(
             FeedbackService service,
+            FeedbackSubmissionService submissionService,
             @Value("${app.timezone:Asia/Dhaka}") String timezone
     ) {
         this.service = service;
+        this.submissionService = submissionService;
         this.zone = ZoneId.of(timezone);
     }
 
@@ -40,7 +43,7 @@ public class FeedbackController {
     @PostMapping("/public/feedback")
     @ResponseStatus(HttpStatus.CREATED)
     public FeedbackResponse submit(@Valid @RequestBody SubmitFeedbackRequest req) {
-        return service.submit(req);
+        return submissionService.submit(req);
     }
 
     /** Authenticated — paginated feedback list for the dashboard. */
