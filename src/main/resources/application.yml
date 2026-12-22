@@ -1,4 +1,3 @@
-
 server:
   port: ${PORT:8080}
 
@@ -91,6 +90,8 @@ app:
     store-id: ${SSLCOMMERZ_STORE_ID:}
     store-password: ${SSLCOMMERZ_STORE_PASSWORD:}
   email:
+    api-url: ${EMAIL_API_URL:}
+    api-secret: ${EMAIL_API_SECRET:}
     verification-token-expiry-hours: 24
     resend-rate-limit-attempts: 3
     resend-rate-limit-window-hours: 1
