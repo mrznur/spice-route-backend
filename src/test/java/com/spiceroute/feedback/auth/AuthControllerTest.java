@@ -379,9 +379,9 @@ class AuthControllerTest {
     }
 
     @Test
-    void refreshWithoutCookieReturnsUnauthorizedAndClearsCookies() throws Exception {
+    void refreshWithoutCookieReturnsNoContentAndClearsCookies() throws Exception {
         MvcResult result = mockMvc.perform(post("/api/auth/refresh"))
-                .andExpect(status().isUnauthorized())
+                .andExpect(status().isNoContent())
                 .andExpect(header().exists("Set-Cookie"))
                 .andReturn();
 
