@@ -234,7 +234,7 @@ class EmailServiceTest {
 
         String payload = requestBody.get();
         assertNotNull(payload);
-        assertTrue(payload.contains("\\"subject\\":\\"Reset your Spice Route password\\""));
+        assertTrue(payload.contains("\"subject\":\"Reset your Spice Route password\""));
         assertTrue(payload.contains("/reset-password?token=reset-token"));
         assertTrue(payload.contains("#53A548"));
         verifyNoInteractions(mailSender);
