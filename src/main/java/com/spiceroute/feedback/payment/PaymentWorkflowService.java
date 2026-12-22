@@ -25,6 +25,7 @@ import com.spiceroute.feedback.repository.SubscriptionPlanRepository;
 import com.spiceroute.feedback.repository.SubscriptionRepository;
 import com.spiceroute.feedback.repository.UserRepository;
 import com.spiceroute.feedback.security.AuthPrincipal;
+import com.spiceroute.feedback.subscription.SubscriptionService;
 
 @Service
 public class PaymentWorkflowService {
@@ -38,19 +39,22 @@ public class PaymentWorkflowService {
     private final SubscriptionPlanRepository plans;
     private final UserRepository users;
     private final RestaurantRepository restaurants;
+    private final SubscriptionService subscriptionLifecycle;
 
     public PaymentWorkflowService(
             PaymentRepository payments,
             SubscriptionRepository subscriptions,
             SubscriptionPlanRepository plans,
             UserRepository users,
-            RestaurantRepository restaurants
+            RestaurantRepository restaurants,
+            SubscriptionService subscriptionLifecycle
     ) {
         this.payments = payments;
         this.subscriptions = subscriptions;
         this.plans = plans;
         this.users = users;
         this.restaurants = restaurants;
+        this.subscriptionLifecycle = subscriptionLifecycle;
     }
 
     @Transactional(readOnly = true)
@@ -158,6 +162,8 @@ public class PaymentWorkflowService {
                     "A payment is already pending. Reconcile that checkout before starting another."
             );
         }
+
+        subscriptionLifecycle.reconcileForCheckout(subscription);
 
         if (subscription.isGrandfathered()) {
             throw new ApiException(
