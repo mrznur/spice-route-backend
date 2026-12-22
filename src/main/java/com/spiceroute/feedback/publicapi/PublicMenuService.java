@@ -40,6 +40,7 @@ public class PublicMenuService {
         DiningTable table = tables.findByQrToken(qrToken).filter(DiningTable::isActive)
                 .orElseThrow(PublicMenuService::notFound);
         Branch branch = branches.findById(table.getBranchId()).filter(Branch::isActive)
+                .filter(value -> value.getRestaurantId().equals(table.getRestaurantId()))
                 .orElseThrow(PublicMenuService::notFound);
         Restaurant restaurant = restaurants.findById(table.getRestaurantId())
                 .filter(value -> value.getStatus() == RestaurantStatus.ACTIVE)
