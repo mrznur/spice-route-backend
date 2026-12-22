@@ -5,7 +5,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.spiceroute.feedback.domain.Role;
-import com.spiceroute.feedback.repository.AiUsageLogRepository;
+import com.spiceroute.feedback.ai.AiUsageLogRepository;
 import com.spiceroute.feedback.security.AuthPrincipal;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
