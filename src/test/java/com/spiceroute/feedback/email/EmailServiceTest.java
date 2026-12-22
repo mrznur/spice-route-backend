@@ -222,7 +222,7 @@ class EmailServiceTest {
         AtomicReference<String> requestBody = new AtomicReference<>();
         startEmailApiServer(exchange -> {
             requestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
-            byte[] response = "{\\"success\\":true}".getBytes(StandardCharsets.UTF_8);
+            byte[] response = "{\"success\":true}".getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, response.length);
             exchange.getResponseBody().write(response);
