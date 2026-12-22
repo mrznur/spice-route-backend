@@ -5,7 +5,7 @@ import com.spiceroute.feedback.domain.Payment;
 import com.spiceroute.feedback.domain.PaymentStatus;
 import com.spiceroute.feedback.domain.Restaurant;
 import com.spiceroute.feedback.payment.PaymentWorkflowService;
-import com.spiceroute.feedback.repository.PaymentRepository;
+import com.spiceroute.feedback.payment.PaymentRepository;
 import com.spiceroute.feedback.repository.RestaurantRepository;
 import com.spiceroute.feedback.security.CurrentUser;
 import org.springframework.data.domain.Page;
