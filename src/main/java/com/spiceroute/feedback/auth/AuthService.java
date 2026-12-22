@@ -679,12 +679,10 @@ public void resendVerificationEmail(String email) {
     }
 
     private void sendVerificationEmail(User user, String rawToken) {
-        try {
-            emailService.sendVerificationEmail(user.getEmail(), user.getName(), rawToken);
-        } catch (EmailService.EmailSendException ex) {
-            // Log but don't fail registration - user can resend
-            // The token is already stored, so they can retry
-        }
+        // Do not report registration/resend as successful when delivery fails.
+        // The enclosing transaction rolls back, preserving the previous token
+        // on resend and preventing an unusable account from being created.
+        emailService.sendVerificationEmail(user.getEmail(), user.getName(), rawToken);
     }
 
     private void sendPasswordResetEmail(User user, String rawToken) {
