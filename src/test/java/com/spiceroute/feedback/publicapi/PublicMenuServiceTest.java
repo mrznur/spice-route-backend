@@ -2,7 +2,11 @@ package com.spiceroute.feedback.publicapi;
 
 import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.domain.*;
-import com.spiceroute.feedback.repository.*;
+import com.spiceroute.feedback.menu.MenuCategoryRepository;
+import com.spiceroute.feedback.menu.MenuItemRepository;
+import com.spiceroute.feedback.repository.BranchRepository;
+import com.spiceroute.feedback.repository.DiningTableRepository;
+import com.spiceroute.feedback.repository.RestaurantRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
