@@ -20,7 +20,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import com.spiceroute.feedback.repository.SubscriptionRepository;
 
 @SpringBootTest
 @ActiveProfiles("test")
