@@ -3,7 +3,7 @@ package com.spiceroute.feedback.manager;
 import com.spiceroute.feedback.branch.BranchService;
 import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.domain.Branch;
-import com.spiceroute.feedback.repository.DiningSessionRepository;
+import com.spiceroute.feedback.dining.DiningSessionRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
