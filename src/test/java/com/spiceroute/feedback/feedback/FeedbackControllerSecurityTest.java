@@ -53,6 +53,9 @@ class FeedbackControllerSecurityTest {
     private FeedbackService feedbackService;
 
     @MockBean
+    private FeedbackSubmissionService feedbackSubmissionService;
+
+    @MockBean
     private UserRepository users;
 
     @MockBean
@@ -63,7 +66,7 @@ class FeedbackControllerSecurityTest {
 
     @BeforeEach
     void resetMocks() {
-        reset(feedbackService, users, restaurants);
+        reset(feedbackService, feedbackSubmissionService, users, restaurants);
     }
 
     private Cookie accessCookie(Role role, UUID restaurantId) {
@@ -191,7 +194,7 @@ class FeedbackControllerSecurityTest {
                         .content(requestBody)
         ).andExpect(status().isCreated());
 
-        verify(feedbackService).submit(
+        verify(feedbackSubmissionService).submit(
                 new SubmitFeedbackRequest(
                         "test-qr-token",
                         5,
@@ -527,6 +530,6 @@ class FeedbackControllerSecurityTest {
                         .content(requestBody)
         ).andExpect(status().isForbidden());
 
-        verifyNoInteractions(feedbackService);
+        verifyNoInteractions(feedbackService, feedbackSubmissionService);
     }
 }

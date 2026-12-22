@@ -18,7 +18,9 @@ class FeedbackControllerTimezoneTest {
     void listUsesConfiguredTimezoneForDateBoundaries() {
         FeedbackService service = mock(FeedbackService.class);
         FeedbackController controller =
-                new FeedbackController(service, "Asia/Dhaka");
+                new FeedbackController(
+                        service, mock(FeedbackSubmissionService.class), "Asia/Dhaka"
+                );
 
         LocalDate date = LocalDate.of(2026, 12, 1);
 
