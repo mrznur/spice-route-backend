@@ -13,7 +13,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.spiceroute.feedback.repository.RefreshTokenRepository;
 
 @SpringBootTest
 @ActiveProfiles("test")
