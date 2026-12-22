@@ -204,11 +204,10 @@ public class AuthService {
                         "Invalid or expired verification token"
                 ));
 
+        // Email providers may pre-open verification links, and users may
+        // revisit them. Repeating verification with the same valid token is safe.
         if (user.isEmailVerified()) {
-            throw new ApiException(
-                    HttpStatus.BAD_REQUEST,
-                    "Email is already verified"
-            );
+            return;
         }
 
         if (user.getVerificationTokenExpiresAt() == null
