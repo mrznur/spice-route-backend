@@ -31,7 +31,6 @@ import org.springframework.test.context.ActiveProfiles;
 import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.domain.Role;
 import com.spiceroute.feedback.domain.User;
-import com.spiceroute.feedback.repository.UserRepository;
 import com.spiceroute.feedback.security.JwtService;
 
 @SpringBootTest
