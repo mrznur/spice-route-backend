@@ -16,6 +16,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -151,8 +152,10 @@ class MenuServiceTest {
         item.setRestaurantId(restaurantId);
         item.setCategoryId(UUID.randomUUID());
         when(items.findByIdAndRestaurantId(itemId, restaurantId)).thenReturn(Optional.of(item));
+        MenuCategory targetCategory = category(restaurantId, true);
+        ReflectionTestUtils.setField(targetCategory, "id", categoryId);
         when(categories.findByIdAndRestaurantId(categoryId, restaurantId))
-                .thenReturn(Optional.of(category(restaurantId, true)));
+                .thenReturn(Optional.of(targetCategory));
 
         MenuItemResponse response = service.updateItem(itemId, itemRequest(categoryId));
 
