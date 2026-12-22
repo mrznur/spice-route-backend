@@ -7,9 +7,7 @@ import com.spiceroute.feedback.domain.SubscriptionPlan;
 import com.spiceroute.feedback.domain.SubscriptionStatus;
 import com.spiceroute.feedback.repository.BranchRepository;
 import com.spiceroute.feedback.repository.DiningTableRepository;
-import com.spiceroute.feedback.repository.SubscriptionPlanRepository;
-import com.spiceroute.feedback.repository.SubscriptionRepository;
-import com.spiceroute.feedback.repository.UserRepository;
+import com.spiceroute.feedback.auth.UserRepository;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
