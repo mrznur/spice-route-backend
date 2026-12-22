@@ -5,9 +5,9 @@ import com.spiceroute.feedback.branch.BranchRequest;
 import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.domain.Restaurant;
 import com.spiceroute.feedback.domain.RestaurantStatus;
-import com.spiceroute.feedback.repository.BranchRepository;
-import com.spiceroute.feedback.repository.DiningTableRepository;
-import com.spiceroute.feedback.repository.RestaurantRepository;
+import com.spiceroute.feedback.branch.BranchRepository;
+import com.spiceroute.feedback.table.DiningTableRepository;
+import com.spiceroute.feedback.restaurant.RestaurantRepository;
 import com.spiceroute.feedback.subscription.SubscriptionLimitService;
 
 import org.junit.jupiter.api.BeforeEach;
