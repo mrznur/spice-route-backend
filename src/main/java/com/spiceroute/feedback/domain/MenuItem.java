@@ -12,7 +12,7 @@ public class MenuItem {
     private UUID id;
     @Column(name = "restaurant_id", nullable = false, updatable = false)
     private UUID restaurantId;
-    @Column(name = "category_id", nullable = false, updatable = false)
+    @Column(name = "category_id", nullable = false)
     private UUID categoryId;
     @Column(nullable = false, length = 120)
     private String name;
