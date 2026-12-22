@@ -5,7 +5,7 @@ import com.spiceroute.feedback.domain.Restaurant;
 import com.spiceroute.feedback.domain.RestaurantStatus;
 import com.spiceroute.feedback.domain.Role;
 import com.spiceroute.feedback.domain.User;
-import com.spiceroute.feedback.repository.RestaurantRepository;
+import com.spiceroute.feedback.restaurant.RestaurantRepository;
 import com.spiceroute.feedback.auth.UserRepository;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
