@@ -49,7 +49,7 @@ class FeedbackControllerTimezoneTest {
     void listKeepsMissingDateBoundariesNull() {
         FeedbackService service = mock(FeedbackService.class);
         FeedbackController controller =
-                new FeedbackController(service, "Asia/Dhaka");
+                new FeedbackController(service, mock(FeedbackSubmissionService.class), "Asia/Dhaka");
 
         controller.list(
                 null, null, null, null, null,
@@ -68,7 +68,7 @@ class FeedbackControllerTimezoneTest {
     void listPassesTableAndNormalizedLanguageFilters() {
         FeedbackService service = mock(FeedbackService.class);
         FeedbackController controller =
-                new FeedbackController(service, "Asia/Dhaka");
+                new FeedbackController(service, mock(FeedbackSubmissionService.class), "Asia/Dhaka");
 
         UUID branchId = UUID.randomUUID();
         UUID tableId = UUID.randomUUID();
