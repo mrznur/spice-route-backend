@@ -2,7 +2,7 @@
 package com.spiceroute.feedback.ai;
 
 import com.spiceroute.feedback.domain.AiUsageLog;
-import com.spiceroute.feedback.repository.AiUsageLogRepository;
+import com.spiceroute.feedback.ai.AiUsageLogRepository;
 
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
