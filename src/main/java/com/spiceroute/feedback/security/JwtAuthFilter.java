@@ -4,7 +4,7 @@ package com.spiceroute.feedback.security;
 import com.spiceroute.feedback.domain.Restaurant;
 import com.spiceroute.feedback.domain.RestaurantStatus;
 import com.spiceroute.feedback.domain.User;
-import com.spiceroute.feedback.repository.RestaurantRepository;
+import com.spiceroute.feedback.restaurant.RestaurantRepository;
 import com.spiceroute.feedback.auth.UserRepository;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
