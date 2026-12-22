@@ -19,7 +19,7 @@ import com.spiceroute.feedback.domain.Subscription;
 import com.spiceroute.feedback.domain.SubscriptionPlan;
 import com.spiceroute.feedback.domain.SubscriptionStatus;
 import com.spiceroute.feedback.domain.User;
-import com.spiceroute.feedback.repository.PaymentRepository;
+import com.spiceroute.feedback.payment.PaymentRepository;
 import com.spiceroute.feedback.repository.RestaurantRepository;
 import com.spiceroute.feedback.repository.SubscriptionPlanRepository;
 import com.spiceroute.feedback.repository.SubscriptionRepository;
