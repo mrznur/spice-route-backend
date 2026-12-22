@@ -377,9 +377,13 @@ class SubscriptionServiceTest {
 
         SubscriptionPlan starter =
                 mockPlan(starterId, "STARTER", 0);
+        SubscriptionPlan growth =
+                mockPlan(growthId, "GROWTH", 14);
 
         when(subscriptions.findByRestaurantIdForUpdate(restaurantId))
                 .thenReturn(Optional.of(existing));
+        when(plans.findById(growthId))
+                .thenReturn(Optional.of(growth));
         when(plans.findByCodeAndActiveTrue("STARTER"))
                 .thenReturn(Optional.of(starter));
         when(plans.findById(starterId))
