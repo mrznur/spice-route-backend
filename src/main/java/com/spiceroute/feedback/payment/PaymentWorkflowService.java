@@ -85,6 +85,24 @@ public class PaymentWorkflowService {
         return payments.findByMerchantTransactionId(transactionId).orElse(null);
     }
 
+    @Transactional
+    public Payment findPaymentForRecovery(UUID paymentId, UUID restaurantId) {
+        Payment payment = payments.findByIdForUpdate(paymentId)
+                .orElseThrow(() -> new ApiException(
+                        HttpStatus.NOT_FOUND,
+                        "Payment not found."
+                ));
+
+        if (!restaurantId.equals(payment.getRestaurantId())) {
+            throw new ApiException(
+                    HttpStatus.NOT_FOUND,
+                    "Payment not found."
+            );
+        }
+
+        return payment;
+    }
+
     @Transactional(readOnly = true)
     public org.springframework.data.domain.Page<Payment> findPayments(
             UUID restaurantId,
