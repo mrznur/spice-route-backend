@@ -37,7 +37,7 @@ import com.spiceroute.feedback.payment.PaymentRepository;
 import com.spiceroute.feedback.subscription.SubscriptionPlanRepository;
 import com.spiceroute.feedback.subscription.SubscriptionRepository;
 import com.spiceroute.feedback.auth.UserRepository;
-import com.spiceroute.feedback.repository.RestaurantRepository;
+import com.spiceroute.feedback.restaurant.RestaurantRepository;
 
 @SpringBootTest
 @ActiveProfiles("test")
