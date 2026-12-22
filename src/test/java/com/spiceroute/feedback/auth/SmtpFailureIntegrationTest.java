@@ -4,7 +4,7 @@ import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.domain.Restaurant;
 import com.spiceroute.feedback.domain.Role;
 import com.spiceroute.feedback.domain.User;
-import com.spiceroute.feedback.repository.RestaurantRepository;
+import com.spiceroute.feedback.restaurant.RestaurantRepository;
 import com.spiceroute.feedback.security.JwtService;
 import jakarta.mail.internet.MimeMessage;
 import jakarta.mail.MessagingException;
