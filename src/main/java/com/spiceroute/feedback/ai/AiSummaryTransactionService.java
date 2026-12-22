@@ -3,7 +3,7 @@ package com.spiceroute.feedback.ai;
 import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.domain.AiSummary;
 import com.spiceroute.feedback.domain.AiUsageLog;
-import com.spiceroute.feedback.repository.BranchRepository;
+import com.spiceroute.feedback.branch.BranchRepository;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
