@@ -3,7 +3,7 @@ package com.spiceroute.feedback.manager;
 import com.spiceroute.feedback.branch.BranchService;
 import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.domain.Branch;
-import com.spiceroute.feedback.repository.DiningSessionRepository;
+import com.spiceroute.feedback.dining.DiningSessionRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
