@@ -4,7 +4,7 @@ import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.domain.RefreshToken;
 import com.spiceroute.feedback.domain.Role;
 import com.spiceroute.feedback.email.EmailService;
-import com.spiceroute.feedback.repository.RestaurantRepository;
+import com.spiceroute.feedback.restaurant.RestaurantRepository;
 import com.spiceroute.feedback.security.AuthPrincipal;
 import com.spiceroute.feedback.security.CurrentUser;
 import com.spiceroute.feedback.security.JwtService;
