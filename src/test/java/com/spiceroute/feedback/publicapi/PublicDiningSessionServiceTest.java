@@ -14,7 +14,6 @@ import com.spiceroute.feedback.repository.RestaurantRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -135,14 +134,9 @@ class PublicDiningSessionServiceTest {
     }
 
     private DiningSession openSession(String token) {
-        DiningSession session = new DiningSession();
-        session.setId(UUID.randomUUID());
-        session.setRestaurantId(restaurantId);
-        session.setBranchId(branchId);
-        session.setTableId(tableId);
-        session.setPublicToken(token);
-        session.setStatus(DiningSessionStatus.OPEN);
-        session.setOpenedAt(Instant.parse("2026-12-22T10:00:00Z"));
+        DiningSession session = mock(DiningSession.class);
+        when(session.getPublicToken()).thenReturn(token);
+        when(session.getStatus()).thenReturn(DiningSessionStatus.OPEN);
         return session;
     }
 }
