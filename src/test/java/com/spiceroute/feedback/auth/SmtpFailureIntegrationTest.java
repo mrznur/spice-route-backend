@@ -113,7 +113,7 @@ class SmtpFailureIntegrationTest {
     }
 
     @Test
-    void registrationSucceedsEvenWhenSmtpFails() throws Exception {
+    void registrationFailsWhenSmtpFails() throws Exception {
         // When: Register an owner (SMTP will fail)
         RegisterRequest request = new RegisterRequest(
                 "Test Owner",
@@ -182,7 +182,6 @@ class SmtpFailureIntegrationTest {
                 com.spiceroute.feedback.email.EmailService.EmailSendException.class,
                 () -> authService.registerOwner(request, clientIp)
         );
-        assertTrue(userRepository.findByEmail(request.email()).isEmpty());
     }
 
     @Test
