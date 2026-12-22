@@ -98,6 +98,11 @@ public class PaymentService {
                 return toResponse(existing);
             }
 
+            if (existing.getStatus() == PaymentStatus.VALID
+                    || existing.getStatus() == PaymentStatus.REVIEW_REQUIRED) {
+                return toResponse(existing);
+            }
+
             if (existing.getStatus() != PaymentStatus.PENDING) {
                 throw new ApiException(
                         HttpStatus.CONFLICT,
@@ -111,7 +116,15 @@ public class PaymentService {
         Payment pending = workflow.findPendingPayment(restaurantId);
 
         if (pending != null) {
-            reconcilePendingPayment(pending, false);
+            boolean sameIdempotencyKey =
+                    idempotencyKey.equals(pending.getIdempotencyKey());
+
+            CheckoutResponse reconciliation =
+                    reconcilePendingPayment(pending, sameIdempotencyKey);
+
+            if (sameIdempotencyKey) {
+                return reconciliation;
+            }
 
             // Re-read after reconciliation; the old pending payment may
             // have become FAILED, VALID or REVIEW_REQUIRED.
@@ -151,7 +164,19 @@ public class PaymentService {
         SslCommerzTransactionQueryResponse query =
                 gateway.queryTransaction(payment.getMerchantTransactionId());
 
-        if (query == null || !"DONE".equalsIgnoreCase(query.apiConnect())) {
+        if (query == null) {
+            if (sameIdempotencyKey
+                    && StringUtils.hasText(payment.getGatewayPageUrl())) {
+                return toResponse(payment);
+            }
+
+            throw new ApiException(
+                    HttpStatus.BAD_GATEWAY,
+                    "SSLCommerz could not confirm the pending transaction status. Please try again later."
+            );
+        }
+
+        if (!"DONE".equalsIgnoreCase(query.apiConnect())) {
             throw new ApiException(
                     HttpStatus.BAD_GATEWAY,
                     "SSLCommerz could not confirm the pending transaction status. Please try again later."
