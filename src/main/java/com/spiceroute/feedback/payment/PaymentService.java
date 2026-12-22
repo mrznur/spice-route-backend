@@ -157,6 +157,30 @@ public class PaymentService {
         return createGatewaySession(payment);
     }
 
+    public CheckoutResponse recoverPayment(UUID paymentId) {
+        AuthPrincipal principal = CurrentUser.get();
+        UUID restaurantId = CurrentUser.restaurantId();
+
+        // Verify ownership before looking up the requested payment ID.
+        workflow.assertOwner(principal, restaurantId);
+
+        Payment payment = workflow.findPaymentForRecovery(
+                paymentId,
+                restaurantId
+        );
+
+        if (payment.getStatus() != PaymentStatus.PENDING) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Only pending payments can be recovered."
+            );
+        }
+
+        // Reuse the existing gateway reconciliation and validation path.
+        // Never create a second payment or a new gateway session here.
+        return reconcilePendingPayment(payment, true);
+    }
+
     private CheckoutResponse reconcilePendingPayment(
             Payment payment,
             boolean sameIdempotencyKey

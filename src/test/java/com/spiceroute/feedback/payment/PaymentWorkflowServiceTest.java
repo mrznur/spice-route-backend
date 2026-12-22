@@ -82,6 +82,25 @@ class PaymentWorkflowServiceTest {
     }
 
     @Test
+    void recoveryLookupDoesNotExposeAnotherRestaurantsPayment() {
+        UUID paymentId = UUID.randomUUID();
+        UUID anotherRestaurantId = UUID.randomUUID();
+        Payment anotherRestaurantsPayment = new Payment();
+        anotherRestaurantsPayment.setRestaurantId(anotherRestaurantId);
+
+        when(payments.findByIdForUpdate(paymentId))
+                .thenReturn(Optional.of(anotherRestaurantsPayment));
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> workflow.findPaymentForRecovery(paymentId, restaurantId)
+        );
+
+        assertEquals(org.springframework.http.HttpStatus.NOT_FOUND, exception.getStatus());
+        verify(payments).findByIdForUpdate(paymentId);
+    }
+
+    @Test
     void validPaymentActivatesGrowthSubscription() {
         subscription.setTrialStartedAt(null);
 

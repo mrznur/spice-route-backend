@@ -260,6 +260,72 @@ class PaymentControllerSecurityTest {
     }
 
     @Test
+    void unauthenticatedUserCannotRecoverPayment() throws Exception {
+        UUID paymentId = UUID.randomUUID();
+
+        mockMvc.perform(
+                        withCsrf(post("/api/payments/{paymentId}/recover", paymentId))
+                )
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(paymentService);
+    }
+
+    @Test
+    void ownerCanRecoverPayment() throws Exception {
+        UUID paymentId = UUID.randomUUID();
+        when(paymentService.recoverPayment(paymentId)).thenReturn(
+                new CheckoutResponse(
+                        paymentId,
+                        "SP1234567890123456789012345678",
+                        999,
+                        "BDT",
+                        "PENDING",
+                        "https://sandbox.sslcommerz.com/EasyCheckOut/test"
+                )
+        );
+
+        mockMvc.perform(
+                        withCsrf(post("/api/payments/{paymentId}/recover", paymentId))
+                                .cookie(accessCookie(Role.OWNER))
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paymentId").value(paymentId.toString()))
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.gatewayPageUrl").value(
+                        "https://sandbox.sslcommerz.com/EasyCheckOut/test"
+                ));
+
+        verify(paymentService).recoverPayment(paymentId);
+    }
+
+    @Test
+    void managerCannotRecoverPayment() throws Exception {
+        UUID paymentId = UUID.randomUUID();
+
+        mockMvc.perform(
+                        withCsrf(post("/api/payments/{paymentId}/recover", paymentId))
+                                .cookie(accessCookie(Role.MANAGER))
+                )
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(paymentService);
+    }
+
+    @Test
+    void superAdminCannotRecoverPayment() throws Exception {
+        UUID paymentId = UUID.randomUUID();
+
+        mockMvc.perform(
+                        withCsrf(post("/api/payments/{paymentId}/recover", paymentId))
+                                .cookie(accessCookie(Role.SUPER_ADMIN))
+                )
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(paymentService);
+    }
+
+    @Test
     void successCallbackVerifiesPaymentAndRedirects() throws Exception {
         when(paymentService.verifyCallback("TX-123", "VAL-123"))
                 .thenReturn("success");
