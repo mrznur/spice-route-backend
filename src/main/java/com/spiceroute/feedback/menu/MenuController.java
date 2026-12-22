@@ -12,7 +12,7 @@ import java.util.UUID;
 @Tag(name = "Menu", description = "Restaurant menu categories and items")
 @RestController
 @RequestMapping("/api/menu")
-@PreAuthorize("hasAnyRole('SUPER_ADMIN','OWNER','MANAGER')")
+@PreAuthorize("hasAnyRole('OWNER','MANAGER')")
 public class MenuController {
     private final MenuService service;
 
@@ -22,14 +22,14 @@ public class MenuController {
     public List<MenuCategoryResponse> listCategories() { return service.listCategories(); }
 
     @PostMapping("/categories")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','OWNER')")
+    @PreAuthorize("hasRole('OWNER')")
     @ResponseStatus(HttpStatus.CREATED)
     public MenuCategoryResponse createCategory(@Valid @RequestBody MenuCategoryRequest request) {
         return service.createCategory(request);
     }
 
     @PutMapping("/categories/{id}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','OWNER')")
+    @PreAuthorize("hasRole('OWNER')")
     public MenuCategoryResponse updateCategory(
             @PathVariable UUID id, @Valid @RequestBody MenuCategoryRequest request) {
         return service.updateCategory(id, request);
@@ -41,14 +41,14 @@ public class MenuController {
     }
 
     @PostMapping("/items")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','OWNER')")
+    @PreAuthorize("hasRole('OWNER')")
     @ResponseStatus(HttpStatus.CREATED)
     public MenuItemResponse createItem(@Valid @RequestBody MenuItemRequest request) {
         return service.createItem(request);
     }
 
     @PutMapping("/items/{id}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','OWNER')")
+    @PreAuthorize("hasRole('OWNER')")
     public MenuItemResponse updateItem(
             @PathVariable UUID id, @Valid @RequestBody MenuItemRequest request) {
         return service.updateItem(id, request);
