@@ -165,7 +165,7 @@ public class AuthController {
             HttpHeaders headers = new HttpHeaders();
             authCookieService.clearAuthCookies(headers);
 
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+            return ResponseEntity.noContent()
                     .headers(headers)
                     .build();
         }
