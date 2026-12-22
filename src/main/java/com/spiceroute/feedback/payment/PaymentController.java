@@ -51,6 +51,12 @@ public class PaymentController {
         );
     }
 
+    @PostMapping("/{paymentId}/recover")
+    @PreAuthorize("hasRole('OWNER')")
+    public CheckoutResponse recoverPayment(@PathVariable UUID paymentId) {
+        return service.recoverPayment(paymentId);
+    }
+
     @PostMapping("/success")
     public ResponseEntity<Void> success(
             @RequestParam(value = "tran_id", required = false) String transactionId,
