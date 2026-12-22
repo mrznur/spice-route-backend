@@ -995,24 +995,18 @@ class AuthServiceTest {
     }
 
     @Test
-    void alreadyVerifiedEmailRejected() {
+    void alreadyVerifiedEmailVerificationIsIdempotent() {
         String rawToken = "already-verified-token";
         String tokenHash = JwtService.hash(rawToken);
 
         User user = mock(User.class);
-        lenient().when(user.isEmailVerified()).thenReturn(true);
-        lenient().when(user.getVerificationTokenHash()).thenReturn(tokenHash);
-        lenient().when(user.getVerificationTokenExpiresAt()).thenReturn(Instant.now().plus(Duration.ofHours(1)));
+        when(user.isEmailVerified()).thenReturn(true);
+        when(user.getVerificationTokenHash()).thenReturn(tokenHash);
 
         when(users.findByVerificationTokenHash(tokenHash)).thenReturn(Optional.of(user));
 
-        ApiException exception = assertThrows(
-                ApiException.class,
-                () -> authService.verifyEmail(rawToken)
-        );
-
-        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
-        assertEquals("Email is already verified", exception.getMessage());
+        assertDoesNotThrow(() -> authService.verifyEmail(rawToken));
+        verify(user, never()).setEmailVerified(true);
     }
 
     @Test
