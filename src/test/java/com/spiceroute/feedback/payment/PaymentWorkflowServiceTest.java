@@ -23,6 +23,7 @@ class PaymentWorkflowServiceTest {
     private SubscriptionPlanRepository plans;
     private UserRepository users;
     private RestaurantRepository restaurants;
+    private com.spiceroute.feedback.subscription.SubscriptionService subscriptionLifecycle;
 
     private PaymentWorkflowService workflow;
 
@@ -44,13 +45,15 @@ class PaymentWorkflowServiceTest {
         plans = mock(SubscriptionPlanRepository.class);
         users = mock(UserRepository.class);
         restaurants = mock(RestaurantRepository.class);
+        subscriptionLifecycle = mock(com.spiceroute.feedback.subscription.SubscriptionService.class);
 
         workflow = new PaymentWorkflowService(
                 payments,
                 subscriptions,
                 plans,
                 users,
-                restaurants
+                restaurants,
+                subscriptionLifecycle
         );
 
         starterPlan = plan(starterPlanId, "STARTER", 0);
