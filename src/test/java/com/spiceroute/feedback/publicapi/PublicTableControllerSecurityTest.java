@@ -3,7 +3,7 @@ package com.spiceroute.feedback.publicapi;
 
 import com.spiceroute.feedback.common.GlobalExceptionHandler;
 import com.spiceroute.feedback.repository.RestaurantRepository;
-import com.spiceroute.feedback.repository.UserRepository;
+import com.spiceroute.feedback.auth.UserRepository;
 import com.spiceroute.feedback.security.JwtService;
 import com.spiceroute.feedback.security.SecurityConfig;
 import org.junit.jupiter.api.Test;
