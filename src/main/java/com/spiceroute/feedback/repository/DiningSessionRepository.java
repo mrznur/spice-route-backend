@@ -33,4 +33,23 @@ public interface DiningSessionRepository extends JpaRepository<DiningSession, UU
     Optional<DiningSession> findFirstByTableIdAndStatusOrderByOpenedAtDesc(
             UUID tableId, DiningSessionStatus status
     );
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+            UPDATE dining_sessions
+            SET status = 'CLOSED', closed_at = now()
+            WHERE id = :sessionId
+              AND restaurant_id = :restaurantId
+              AND branch_id = :branchId
+              AND status = 'OPEN'
+            """, nativeQuery = true)
+    int closeOpenSession(
+            @Param("sessionId") UUID sessionId,
+            @Param("restaurantId") UUID restaurantId,
+            @Param("branchId") UUID branchId
+    );
+
+    boolean existsByIdAndRestaurantIdAndBranchId(
+            UUID id, UUID restaurantId, UUID branchId
+    );
 }
