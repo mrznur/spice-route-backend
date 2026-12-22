@@ -320,8 +320,9 @@ public class SubscriptionService {
     /**
      * Loads a restaurant subscription and reconciles lifecycle transitions.
      *
-     * Expired trials and paid subscriptions with scheduled cancellations
-     * are moved back to Starter when their respective end dates are reached.
+     * Expired trials and paid Growth subscriptions are moved back to Starter
+     * when their respective end dates are reached, whether or not cancellation
+     * was explicitly scheduled.
      */
     private Subscription getSubscription(UUID restaurantId) {
         Subscription subscription = subscriptions.findByRestaurantIdForUpdate(restaurantId)
@@ -333,6 +334,15 @@ public class SubscriptionService {
         reconcileLifecycle(subscription);
 
         return subscription;
+    }
+
+    /**
+     * Reconciles a subscription already locked by the caller before checkout.
+     * This keeps checkout eligibility consistent with the subscription view.
+     */
+    @Transactional
+    public void reconcileForCheckout(Subscription subscription) {
+        reconcileLifecycle(subscription);
     }
 
     private void reconcileLifecycle(Subscription subscription) {
@@ -347,13 +357,13 @@ public class SubscriptionService {
                 && subscription.getTrialEndsAt() != null
                 && !subscription.getTrialEndsAt().isAfter(now);
 
-        boolean paidCancellationDue =
+        boolean paidSubscriptionExpired =
                 subscription.getStatus() == SubscriptionStatus.ACTIVE
-                && subscription.isCancelAtPeriodEnd()
+                && GROWTH_PLAN_CODE.equals(getPlan(subscription).getCode())
                 && subscription.getCurrentPeriodEnd() != null
                 && !subscription.getCurrentPeriodEnd().isAfter(now);
 
-        if (!trialExpired && !paidCancellationDue) {
+        if (!trialExpired && !paidSubscriptionExpired) {
             return;
         }
 
