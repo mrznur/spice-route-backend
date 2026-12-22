@@ -6,7 +6,7 @@ import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.domain.Branch;
 import com.spiceroute.feedback.domain.DiningTable;
 import com.spiceroute.feedback.domain.Role;
-import com.spiceroute.feedback.repository.DiningTableRepository;
+import com.spiceroute.feedback.table.DiningTableRepository;
 import com.spiceroute.feedback.security.AuthPrincipal;
 import com.spiceroute.feedback.security.CurrentUser;
 import com.spiceroute.feedback.subscription.SubscriptionLimitService;
