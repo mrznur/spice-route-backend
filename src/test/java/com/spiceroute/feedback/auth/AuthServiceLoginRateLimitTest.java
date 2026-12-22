@@ -3,9 +3,7 @@ package com.spiceroute.feedback.auth;
 import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.common.SlidingWindowRateLimiter;
 import com.spiceroute.feedback.email.EmailService;
-import com.spiceroute.feedback.repository.RefreshTokenRepository;
 import com.spiceroute.feedback.repository.RestaurantRepository;
-import com.spiceroute.feedback.repository.UserRepository;
 import com.spiceroute.feedback.security.JwtService;
 import com.spiceroute.feedback.subscription.SubscriptionService;
 
