@@ -21,9 +21,9 @@ import com.spiceroute.feedback.domain.SubscriptionStatus;
 import com.spiceroute.feedback.domain.User;
 import com.spiceroute.feedback.payment.PaymentRepository;
 import com.spiceroute.feedback.repository.RestaurantRepository;
-import com.spiceroute.feedback.repository.SubscriptionPlanRepository;
-import com.spiceroute.feedback.repository.SubscriptionRepository;
-import com.spiceroute.feedback.repository.UserRepository;
+import com.spiceroute.feedback.subscription.SubscriptionPlanRepository;
+import com.spiceroute.feedback.subscription.SubscriptionRepository;
+import com.spiceroute.feedback.auth.UserRepository;
 import com.spiceroute.feedback.security.AuthPrincipal;
 import com.spiceroute.feedback.subscription.SubscriptionService;
 
