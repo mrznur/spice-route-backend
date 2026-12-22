@@ -5,7 +5,7 @@ import com.spiceroute.feedback.domain.Restaurant;
 import com.spiceroute.feedback.domain.RestaurantStatus;
 import com.spiceroute.feedback.domain.User;
 import com.spiceroute.feedback.repository.RestaurantRepository;
-import com.spiceroute.feedback.repository.UserRepository;
+import com.spiceroute.feedback.auth.UserRepository;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
