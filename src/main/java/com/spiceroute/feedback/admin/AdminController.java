@@ -1,8 +1,8 @@
-
 package com.spiceroute.feedback.admin;
 
 import com.spiceroute.feedback.branch.BranchRequest;
 import com.spiceroute.feedback.branch.BranchResponse;
+import com.spiceroute.feedback.domain.PaymentStatus;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -28,6 +28,24 @@ public class AdminController {
         this.paymentReviews = paymentReviews;
     }
 
+
+    /** Paginated list of all payments with optional filters. */
+    @GetMapping("/payments")
+    public AdminPaymentReviewPageResponse allPayments(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(required = false) PaymentStatus status,
+            @RequestParam(required = false) UUID restaurantId,
+            @RequestParam(required = false) String transactionId
+    ) {
+        return paymentReviews.listAllPayments(
+                page,
+                size,
+                status,
+                restaurantId,
+                transactionId
+        );
+    }
 
     /** Paginated queue of payments awaiting super-admin review. */
     @GetMapping("/payments/review")

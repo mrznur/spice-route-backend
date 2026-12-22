@@ -14,6 +14,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.util.UUID;
 
@@ -35,6 +36,37 @@ public class AdminPaymentReviewService {
     }
 
     @Transactional(readOnly = true)
+    public AdminPaymentReviewPageResponse listAllPayments(
+            int page,
+            int size,
+            PaymentStatus status,
+            UUID restaurantId,
+            String transactionId
+    ) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(1, Math.min(size, 50));
+        String transactionFilter = StringUtils.hasText(transactionId)
+                ? transactionId.trim()
+                : null;
+
+        Page<Payment> result = payments.searchAdminPayments(
+                status,
+                restaurantId,
+                transactionFilter,
+                PageRequest.of(
+                        safePage,
+                        safeSize,
+                        Sort.by(
+                                Sort.Order.desc("createdAt"),
+                                Sort.Order.desc("id")
+                        )
+                )
+        );
+
+        return toPageResponse(result, safePage, safeSize);
+    }
+
+    @Transactional(readOnly = true)
     public AdminPaymentReviewPageResponse listReviewQueue(int page, int size) {
         int safePage = Math.max(0, page);
         int safeSize = Math.max(1, Math.min(size, 50));
@@ -51,15 +83,7 @@ public class AdminPaymentReviewService {
                 )
         );
 
-        return new AdminPaymentReviewPageResponse(
-                result.getContent().stream()
-                        .map(this::toResponse)
-                        .toList(),
-                result.getTotalElements(),
-                result.getTotalPages(),
-                safePage,
-                safeSize
-        );
+        return toPageResponse(result, safePage, safeSize);
     }
 
     @Transactional(readOnly = true)
@@ -99,6 +123,22 @@ public class AdminPaymentReviewService {
                 CurrentUser.get().userId()
         );
         return toResponse(payment);
+    }
+
+    private AdminPaymentReviewPageResponse toPageResponse(
+            Page<Payment> result,
+            int page,
+            int size
+    ) {
+        return new AdminPaymentReviewPageResponse(
+                result.getContent().stream()
+                        .map(this::toResponse)
+                        .toList(),
+                result.getTotalElements(),
+                result.getTotalPages(),
+                page,
+                size
+        );
     }
 
     private AdminPaymentReviewResponse toResponse(Payment payment) {
