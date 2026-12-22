@@ -57,4 +57,35 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
             PaymentStatus status,
             Pageable pageable
     );
+
+    @Query(
+            value = """
+                    SELECT p FROM Payment p
+                    WHERE (:status IS NULL OR p.status = :status)
+                      AND (:restaurantId IS NULL OR p.restaurantId = :restaurantId)
+                      AND (
+                          :transactionId IS NULL
+                          OR LOWER(p.merchantTransactionId) LIKE LOWER(CONCAT('%', :transactionId, '%'))
+                          OR LOWER(COALESCE(p.sslcommerzTransactionId, '')) LIKE LOWER(CONCAT('%', :transactionId, '%'))
+                          OR LOWER(COALESCE(p.sslcommerzBankTransactionId, '')) LIKE LOWER(CONCAT('%', :transactionId, '%'))
+                      )
+                    """,
+            countQuery = """
+                    SELECT COUNT(p) FROM Payment p
+                    WHERE (:status IS NULL OR p.status = :status)
+                      AND (:restaurantId IS NULL OR p.restaurantId = :restaurantId)
+                      AND (
+                          :transactionId IS NULL
+                          OR LOWER(p.merchantTransactionId) LIKE LOWER(CONCAT('%', :transactionId, '%'))
+                          OR LOWER(COALESCE(p.sslcommerzTransactionId, '')) LIKE LOWER(CONCAT('%', :transactionId, '%'))
+                          OR LOWER(COALESCE(p.sslcommerzBankTransactionId, '')) LIKE LOWER(CONCAT('%', :transactionId, '%'))
+                      )
+                    """
+    )
+    Page<Payment> searchAdminPayments(
+            @Param("status") PaymentStatus status,
+            @Param("restaurantId") UUID restaurantId,
+            @Param("transactionId") String transactionId,
+            Pageable pageable
+    );
 }
