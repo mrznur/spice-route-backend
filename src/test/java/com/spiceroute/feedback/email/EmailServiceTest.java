@@ -107,6 +107,9 @@ class EmailServiceTest {
 
         assertTrue(html.contains("expire in 24 hours"));
         assertTrue(text.contains("expire in 24 hours"));
+        assertTrue(html.contains("#53A548"));
+        assertTrue(html.contains("SpiceRoute"));
+        assertFalse(html.contains("#7A0E22"));
 
         String expectedUrl =
                 "https://spice-route-frontend-peach.vercel.app/verify-email?token=verification-token";
@@ -128,6 +131,9 @@ class EmailServiceTest {
 
         assertTrue(html.contains("expire in 30 minutes"));
         assertTrue(text.contains("expire in 30 minutes"));
+        assertTrue(html.contains("#53A548"));
+        assertTrue(html.contains("Reset your password"));
+        assertFalse(html.contains("#7A0E22"));
 
         String expectedUrl =
                 "https://spice-route-frontend-peach.vercel.app/reset-password?token=reset-token";
@@ -208,6 +214,29 @@ class EmailServiceTest {
         assertTrue(payload.contains("\"subject\":\"Verify your Spice Route account\""));
         assertTrue(payload.contains("\"htmlBody\""));
         assertTrue(payload.contains("\"textBody\""));
+        verifyNoInteractions(mailSender);
+    }
+
+    @Test
+    void passwordResetEmailUsesHttpsBridgeAndUpdatedTemplate() throws Exception {
+        AtomicReference<String> requestBody = new AtomicReference<>();
+        startEmailApiServer(exchange -> {
+            requestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            byte[] response = "{\\"success\\":true}".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, response.length);
+            exchange.getResponseBody().write(response);
+            exchange.close();
+        });
+
+        EmailService bridgeService = createBridgeService();
+        bridgeService.sendPasswordResetEmail("owner@example.com", "Miraz", "reset-token");
+
+        String payload = requestBody.get();
+        assertNotNull(payload);
+        assertTrue(payload.contains("\\"subject\\":\\"Reset your Spice Route password\\""));
+        assertTrue(payload.contains("/reset-password?token=reset-token"));
+        assertTrue(payload.contains("#53A548"));
         verifyNoInteractions(mailSender);
     }
 
