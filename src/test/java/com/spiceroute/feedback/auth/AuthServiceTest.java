@@ -8,7 +8,7 @@ import com.spiceroute.feedback.domain.RestaurantStatus;
 import com.spiceroute.feedback.domain.Role;
 import com.spiceroute.feedback.domain.User;
 import com.spiceroute.feedback.email.EmailService;
-import com.spiceroute.feedback.repository.RestaurantRepository;
+import com.spiceroute.feedback.restaurant.RestaurantRepository;
 import com.spiceroute.feedback.security.AuthPrincipal;
 import com.spiceroute.feedback.security.JwtService;
 import com.spiceroute.feedback.subscription.SubscriptionService;
