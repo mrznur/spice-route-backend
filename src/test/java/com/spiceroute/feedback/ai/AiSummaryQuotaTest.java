@@ -26,7 +26,7 @@ import com.spiceroute.feedback.domain.AiSummary;
 import com.spiceroute.feedback.domain.Branch;
 import com.spiceroute.feedback.domain.Feedback;
 import com.spiceroute.feedback.domain.Role;
-import com.spiceroute.feedback.repository.AiSummaryRepository;
+import com.spiceroute.feedback.ai.AiSummaryRepository;
 import com.spiceroute.feedback.repository.BranchRepository;
 import com.spiceroute.feedback.repository.FeedbackRepository;
 import com.spiceroute.feedback.security.AuthPrincipal;
