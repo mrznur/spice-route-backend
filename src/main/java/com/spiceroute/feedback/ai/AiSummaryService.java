@@ -9,9 +9,9 @@ import com.spiceroute.feedback.domain.AiSummary;
 import com.spiceroute.feedback.domain.Branch;
 import com.spiceroute.feedback.domain.Feedback;
 import com.spiceroute.feedback.ai.AiSummaryRepository;
-import com.spiceroute.feedback.repository.BranchRepository;
-import com.spiceroute.feedback.repository.FeedbackSpecs;
-import com.spiceroute.feedback.repository.FeedbackRepository;
+import com.spiceroute.feedback.branch.BranchRepository;
+import com.spiceroute.feedback.feedback.FeedbackSpecs;
+import com.spiceroute.feedback.feedback.FeedbackRepository;
 import com.spiceroute.feedback.security.CurrentUser;
 import com.spiceroute.feedback.subscription.SubscriptionLimitService;
 
