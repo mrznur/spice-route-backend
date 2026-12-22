@@ -68,7 +68,7 @@ public class EmailService {
             mailSender.send(message);
             log.info("Email sent to {}", maskEmail(to));
         } catch (MailException | MessagingException ex) {
-            log.error("Failed to send email to {}: {}", maskEmail(to), ex.getMessage());
+            log.error("Failed to send email to {}. Check SMTP host, port, username, password, and provider restrictions.", maskEmail(to), ex);
             throw new EmailSendException("Failed to send email", ex);
         }
     }
