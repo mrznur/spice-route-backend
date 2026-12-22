@@ -60,9 +60,9 @@ class PublicDiningSessionServiceTest {
         restaurant.setName("SpiceRoute Demo");
         restaurant.setStatus(RestaurantStatus.ACTIVE);
 
-        when(tables.findByQrToken(qrToken)).thenReturn(Optional.of(table));
-        when(branches.findById(branchId)).thenReturn(Optional.of(branch));
-        when(restaurants.findById(restaurantId)).thenReturn(Optional.of(restaurant));
+        lenient().when(tables.findByQrToken(qrToken)).thenReturn(Optional.of(table));
+        lenient().when(branches.findById(branchId)).thenReturn(Optional.of(branch));
+        lenient().when(restaurants.findById(restaurantId)).thenReturn(Optional.of(restaurant));
     }
 
     @Test
