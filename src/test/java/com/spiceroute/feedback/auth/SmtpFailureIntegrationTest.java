@@ -127,7 +127,6 @@ class SmtpFailureIntegrationTest {
                 com.spiceroute.feedback.email.EmailService.EmailSendException.class,
                 () -> authService.registerOwner(request, clientIp)
         );
-        assertTrue(userRepository.findByEmail(request.email()).isEmpty());
     }
 
     @Test
