@@ -3,7 +3,7 @@ package com.spiceroute.feedback.payment;
 import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.domain.*;
 import com.spiceroute.feedback.payment.PaymentRepository;
-import com.spiceroute.feedback.repository.RestaurantRepository;
+import com.spiceroute.feedback.restaurant.RestaurantRepository;
 import com.spiceroute.feedback.subscription.SubscriptionPlanRepository;
 import com.spiceroute.feedback.subscription.SubscriptionRepository;
 import com.spiceroute.feedback.auth.UserRepository;
