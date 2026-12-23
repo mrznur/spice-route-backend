@@ -37,7 +37,6 @@ public class AuthService {
     private static final Duration REGISTRATION_WINDOW = Duration.ofHours(1);
 
     private static final int VERIFICATION_TOKEN_BYTES = 32;
-    private static final int RESET_TOKEN_BYTES = 32;
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private final UserRepository users;
@@ -590,29 +589,6 @@ public void resendVerificationEmail(String email) {
         // The enclosing transaction rolls back, preserving the previous token
         // on resend and preventing an unusable account from being created.
         emailService.sendVerificationEmail(user.getEmail(), user.getName(), rawToken);
-    }
-
-    private void sendPasswordResetEmail(User user, String rawToken) {
-        try {
-            emailService.sendPasswordResetEmail(user.getEmail(), user.getName(), rawToken);
-        } catch (EmailService.EmailSendException ex) {
-            // Log but don't fail - user can request again
-            // The token is already stored, so they can retry
-        }
-    }
-
-    private String generateResetToken() {
-        byte[] bytes = new byte[RESET_TOKEN_BYTES];
-        SECURE_RANDOM.nextBytes(bytes);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-    }
-
-    private void storeResetToken(User user, String rawToken) {
-        String tokenHash = JwtService.hash(rawToken);
-        Instant expiresAt = Instant.now().plus(resetTokenExpiryMinutes, ChronoUnit.MINUTES);
-
-        user.setResetTokenHash(tokenHash);
-        user.setResetTokenExpiresAt(expiresAt);
     }
 
     private String uniqueSlug(String name) {
