@@ -104,7 +104,10 @@ class BranchControllerSecurityTest {
                 "Test Branch",
                 "Dhaka",
                 true,
-                Instant.now()
+                Instant.now(),
+                true,
+                true,
+                20
         );
     }
 
