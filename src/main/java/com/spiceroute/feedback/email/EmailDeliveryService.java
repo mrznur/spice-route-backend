@@ -70,22 +70,22 @@ final class EmailDeliveryService {
             );
 
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                throw new EmailSendException("Email API returned HTTP " + response.statusCode(), null);
+                throw new EmailService.EmailSendException("Email API returned HTTP " + response.statusCode(), null);
             }
 
             JsonNode result = objectMapper.readTree(response.body());
             if (!result.path("success").asBoolean(false)) {
-                throw new EmailSendException("Email API rejected the email request", null);
+                throw new EmailService.EmailSendException("Email API rejected the email request", null);
             }
 
             log.info("Email sent via HTTPS email bridge to {}", maskEmail(to));
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             log.error("HTTPS email bridge was interrupted for {}", maskEmail(to));
-            throw new EmailSendException("Failed to send email", ex);
+            throw new EmailService.EmailSendException("Failed to send email", ex);
         } catch (IOException | IllegalArgumentException ex) {
             log.error("HTTPS email bridge failed for {}", maskEmail(to), ex);
-            throw new EmailSendException("Failed to send email", ex);
+            throw new EmailService.EmailSendException("Failed to send email", ex);
         }
     }
 
@@ -101,7 +101,7 @@ final class EmailDeliveryService {
             log.info("Email sent via SMTP to {}", maskEmail(to));
         } catch (MailException | MessagingException ex) {
             log.error("Failed to send email to {}. Check SMTP configuration and provider restrictions.", maskEmail(to), ex);
-            throw new EmailSendException("Failed to send email", ex);
+            throw new EmailService.EmailSendException("Failed to send email", ex);
         }
     }
 
