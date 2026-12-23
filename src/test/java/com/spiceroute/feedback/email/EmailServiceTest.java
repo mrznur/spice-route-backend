@@ -48,6 +48,10 @@ class EmailServiceTest {
                 ""
         );
 
+    }
+
+
+    private void stubMimeMessageCreation() {
         when(mailSender.createMimeMessage()).thenReturn(mimeMessage);
     }
 
@@ -60,6 +64,7 @@ class EmailServiceTest {
 
     @Test
     void verificationEmailEscapesHtmlInUserName() throws Exception {
+        stubMimeMessageCreation();
         String maliciousName = "<script>alert('xss')</script> & \"test\"";
 
         emailService.sendVerificationEmail(
@@ -79,6 +84,7 @@ class EmailServiceTest {
 
     @Test
     void passwordResetEmailEscapesHtmlInUserName() throws Exception {
+        stubMimeMessageCreation();
         String maliciousName = "<img src=x onerror=alert(1)>";
 
         emailService.sendPasswordResetEmail(
@@ -96,6 +102,7 @@ class EmailServiceTest {
 
     @Test
     void verificationEmailUsesConfiguredExpiryAndCorrectLink() throws Exception {
+        stubMimeMessageCreation();
         emailService.sendVerificationEmail(
                 "owner@example.com",
                 "Miraz",
@@ -120,6 +127,7 @@ class EmailServiceTest {
 
     @Test
     void passwordResetEmailUsesConfiguredExpiryAndCorrectLink() throws Exception {
+        stubMimeMessageCreation();
         emailService.sendPasswordResetEmail(
                 "owner@example.com",
                 "Miraz",
@@ -144,6 +152,7 @@ class EmailServiceTest {
 
     @Test
     void verificationEmailPreservesPlainTextName() throws Exception {
+        stubMimeMessageCreation();
         String name = "<b>Restaurant Owner</b>";
 
         emailService.sendVerificationEmail(
@@ -162,6 +171,7 @@ class EmailServiceTest {
 
     @Test
     void successfulEmailIsSentOnce() {
+        stubMimeMessageCreation();
         emailService.sendVerificationEmail(
                 "owner@example.com",
                 "Miraz",
@@ -174,6 +184,7 @@ class EmailServiceTest {
 
     @Test
     void mailDeliveryFailureThrowsEmailSendException() {
+        stubMimeMessageCreation();
         doThrow(new MailException("SMTP unavailable") {})
                 .when(mailSender)
                 .send(mimeMessage);
