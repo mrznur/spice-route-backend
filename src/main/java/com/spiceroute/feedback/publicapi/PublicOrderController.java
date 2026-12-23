@@ -5,7 +5,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.util.UriComponentsBuilder;
-import java.net.URI;
+import java.net.URI;\nimport org.springframework.web.util.UriUtils;\nimport java.nio.charset.StandardCharsets;
 
 @RestController
 @RequestMapping("/api/public")
@@ -18,9 +18,9 @@ public class PublicOrderController {
  public OrderResponse get(@PathVariable String sessionToken){return service.getOrder(sessionToken);}
  @PostMapping("/sessions/{sessionToken}/checkout")
  public OrderCheckoutResponse checkout(@PathVariable String sessionToken,@Valid @RequestBody OrderCheckoutRequest request,@RequestHeader("Idempotency-Key") String key){return service.startCheckout(sessionToken,request,key);}
- @PostMapping("/order-payments/success") public ResponseEntity<Void> success(@RequestParam(required=false,name="tran_id") String tran,@RequestParam(required=false,name="val_id") String val){return redirect(service.handleCallback(tran,val));}
+ @PostMapping("/order-payments/success") public ResponseEntity<Void> success(@RequestParam(required=false,name="tran_id") String tran,@RequestParam(required=false,name="val_id") String val){String status=service.handleCallback(tran,val);return redirect(status,service.getPaymentQrToken(tran));}
  @PostMapping("/order-payments/ipn") public ResponseEntity<Void> ipn(@RequestParam(required=false,name="tran_id") String tran,@RequestParam(required=false,name="val_id") String val){service.handleCallback(tran,val);return ResponseEntity.ok().build();}
- @PostMapping("/order-payments/fail") public ResponseEntity<Void> fail(){return redirect("pending");}
- @PostMapping("/order-payments/cancel") public ResponseEntity<Void> cancel(){return redirect("pending");}
- private ResponseEntity<Void> redirect(String status){URI uri=UriComponentsBuilder.fromUriString(frontendBaseUrl).path("/f/payment-result").queryParam("payment",status).build().encode().toUri();return ResponseEntity.status(HttpStatus.SEE_OTHER).location(uri).build();}
+ @PostMapping("/order-payments/fail") public ResponseEntity<Void> fail(@RequestParam(required=false,name="tran_id") String tran){return redirect("pending",service.getPaymentQrToken(tran));}
+ @PostMapping("/order-payments/cancel") public ResponseEntity<Void> cancel(@RequestParam(required=false,name="tran_id") String tran){return redirect("pending",service.getPaymentQrToken(tran));}
+ private ResponseEntity<Void> redirect(String status,String qrToken){String path=qrToken==null?"/":"/f/"+UriUtils.encodePathSegment(qrToken,StandardCharsets.UTF_8);URI uri=UriComponentsBuilder.fromUriString(frontendBaseUrl).path(path).queryParam("payment",status).build().encode().toUri();return ResponseEntity.status(HttpStatus.SEE_OTHER).location(uri).build();}
 }
