@@ -144,6 +144,15 @@ public class BranchService {
         branch.setRestaurantId(restaurantId);
         branch.setName(req.name().trim());
         branch.setAddress(req.address() == null ? null : req.address().trim());
+        if (req.orderTimerEnabled() != null) {
+            branch.setOrderTimerEnabled(req.orderTimerEnabled());
+        }
+        if (req.orderTimerCustomerVisible() != null) {
+            branch.setOrderTimerCustomerVisible(req.orderTimerCustomerVisible());
+        }
+        if (req.defaultPreparationMinutes() != null) {
+            branch.setDefaultPreparationMinutes(req.defaultPreparationMinutes());
+        }
 
         return BranchResponse.from(branches.save(branch));
     }
@@ -164,6 +173,15 @@ public class BranchService {
 
         if (req.active() != null) {
             branch.setActive(req.active());
+        }
+        if (req.orderTimerEnabled() != null) {
+            branch.setOrderTimerEnabled(req.orderTimerEnabled());
+        }
+        if (req.orderTimerCustomerVisible() != null) {
+            branch.setOrderTimerCustomerVisible(req.orderTimerCustomerVisible());
+        }
+        if (req.defaultPreparationMinutes() != null) {
+            branch.setDefaultPreparationMinutes(req.defaultPreparationMinutes());
         }
 
         return BranchResponse.from(branch);

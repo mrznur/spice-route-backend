@@ -35,7 +35,11 @@ public class SecurityConfig {
             "/api/payments/ipn",
             "/api/payments/success",
             "/api/payments/fail",
-            "/api/payments/cancel"
+            "/api/payments/cancel",
+            "/api/public/order-payments/ipn",
+            "/api/public/order-payments/success",
+            "/api/public/order-payments/fail",
+            "/api/public/order-payments/cancel"
     };
 
     @Bean
