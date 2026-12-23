@@ -89,7 +89,9 @@ public class PublicOrderService {
   }catch(RuntimeException ex){payment.setStatus(OrderPaymentStatus.FAILED);payments.save(payment);throw ex;}
  }
 
- @Transactional\n public String handleCallback(String transactionId,String validationId){
+ @Transactional
+ @Transactional
+ public String handleCallback(String transactionId,String validationId){
   if(!StringUtils.hasText(transactionId)||!StringUtils.hasText(validationId))return "pending";
   var validation=gateway.validateTransaction(validationId);
   return settle(transactionId,validationId,validation);
@@ -110,7 +112,9 @@ public class PublicOrderService {
   DiningBill bill=bills.findById(payment.getBillId()).orElseThrow();bill.setStatus(BillStatus.PAID);bill.setPaidAt(java.time.Instant.now());bills.save(bill);return "success";
  }
 
- @Transactional(readOnly=true)\n public String getPaymentQrToken(String transactionId){return payments.findByMerchantTransactionId(transactionId).map(OrderPayment::getQrToken).orElse(null);}\n private DiningSession requireOpenSession(String token){return sessions.findByPublicTokenAndStatus(token,DiningSessionStatus.OPEN).orElseThrow(()->new ApiException(HttpStatus.GONE,"This dining session is closed or invalid."));}
+ @Transactional(readOnly=true)
+ public String getPaymentQrToken(String transactionId){return payments.findByMerchantTransactionId(transactionId).map(OrderPayment::getQrToken).orElse(null);}
+ private DiningSession requireOpenSession(String token){return sessions.findByPublicTokenAndStatus(token,DiningSessionStatus.OPEN).orElseThrow(()->new ApiException(HttpStatus.GONE,"This dining session is closed or invalid."));}
  private DiningSession requireSession(String token){return sessions.findByPublicToken(token).orElseThrow(()->new ApiException(HttpStatus.NOT_FOUND,"Dining session not found."));}
  private String findQrToken(UUID tableId){return sessions.findTableQrToken(tableId).orElseThrow(()->new ApiException(HttpStatus.NOT_FOUND,"Table not found."));}
  private static boolean amountMatches(BigDecimal expected,String actual){try{return expected.compareTo(new BigDecimal(actual))==0;}catch(Exception e){return false;}}

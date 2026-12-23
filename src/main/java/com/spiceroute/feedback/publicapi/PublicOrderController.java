@@ -5,7 +5,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.util.UriComponentsBuilder;
-import java.net.URI;\nimport org.springframework.web.util.UriUtils;\nimport java.nio.charset.StandardCharsets;
+import java.net.URI;
+import org.springframework.web.util.UriUtils;
+import java.nio.charset.StandardCharsets;
 
 @RestController
 @RequestMapping("/api/public")
