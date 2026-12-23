@@ -18,6 +18,8 @@ public class PublicOrderController {
  public OrderResponse place(@PathVariable String sessionToken,@Valid @RequestBody PlaceOrderRequest request){return service.placeOrder(sessionToken,request);}
  @GetMapping("/sessions/{sessionToken}/order")
  public OrderResponse get(@PathVariable String sessionToken){return service.getOrder(sessionToken);}
+ @GetMapping("/sessions/{sessionToken}/status")
+ public PublicDiningSessionStatusResponse status(@PathVariable String sessionToken){return new PublicDiningSessionStatusResponse(service.getSessionStatus(sessionToken));}
  @PostMapping("/sessions/{sessionToken}/checkout")
  public OrderCheckoutResponse checkout(@PathVariable String sessionToken,@Valid @RequestBody OrderCheckoutRequest request,@RequestHeader("Idempotency-Key") String key){return service.startCheckout(sessionToken,request,key);}
  @PostMapping("/order-payments/success") public ResponseEntity<Void> success(@RequestParam(required=false,name="tran_id") String tran,@RequestParam(required=false,name="val_id") String val){String status=service.handleCallback(tran,val);return redirect("review".equals(status)?"review":"success".equals(status)?"success":"pending",service.getPaymentQrToken(tran));}

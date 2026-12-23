@@ -64,6 +64,9 @@ public class PublicOrderService {
  }
 
  @Transactional(readOnly=true)
+ public String getSessionStatus(String token){return requireSession(token).getStatus().name();}
+
+ @Transactional(readOnly=true)
  public OrderResponse getOrder(String token){
   DiningSession session=requireSession(token);
   DiningOrder order=orders.findByDiningSessionId(session.getId()).orElseThrow(()->new ApiException(HttpStatus.NOT_FOUND,"No order has been placed for this dining session."));
