@@ -4,8 +4,6 @@ package com.spiceroute.feedback.admin;
 import com.spiceroute.feedback.branch.BranchRequest;
 import com.spiceroute.feedback.branch.BranchResponse;
 import com.spiceroute.feedback.common.ApiException;
-import com.spiceroute.feedback.domain.Branch;
-import com.spiceroute.feedback.domain.DiningTable;
 import com.spiceroute.feedback.domain.Restaurant;
 import com.spiceroute.feedback.domain.RestaurantStatus;
 import com.spiceroute.feedback.branch.BranchRepository;
@@ -24,9 +22,7 @@ public class AdminService {
 
     private final AdminRepository adminRepo;
     private final RestaurantRepository restaurants;
-    private final BranchRepository branches;
-    private final DiningTableRepository tables;
-    private final SubscriptionLimitService subscriptionLimits;
+    private final AdminBranchManagementService branchManagement;
 
     public AdminService(
             AdminRepository adminRepo,
@@ -37,9 +33,12 @@ public class AdminService {
     ) {
         this.adminRepo = adminRepo;
         this.restaurants = restaurants;
-        this.branches = branches;
-        this.tables = tables;
-        this.subscriptionLimits = subscriptionLimits;
+        this.branchManagement = new AdminBranchManagementService(
+                restaurants,
+                branches,
+                tables,
+                subscriptionLimits
+        );
     }
 
     /** B2.2 — All restaurants with owner info, branch count, feedback count. */
@@ -91,63 +90,18 @@ public class AdminService {
     /** List branches belonging to a selected restaurant. */
     @Transactional(readOnly = true)
     public List<BranchResponse> listBranches(UUID restaurantId) {
-        requireRestaurant(restaurantId);
-
-        return branches.findByRestaurantIdOrderByNameAsc(restaurantId)
-                .stream()
-                .map(BranchResponse::from)
-                .toList();
+        return branchManagement.listBranches(restaurantId);
     }
 
     /** Create a branch for a selected restaurant. */
     @Transactional
     public BranchResponse createBranch(UUID restaurantId, BranchRequest req) {
-        Restaurant restaurant = requireRestaurant(restaurantId);
-
-        if (restaurant.getStatus() != RestaurantStatus.ACTIVE) {
-            throw new ApiException(
-                    HttpStatus.CONFLICT,
-                    "Cannot create a branch for a suspended restaurant"
-            );
-        }
-
-        subscriptionLimits.requireCanAddBranch(restaurantId);
-
-        Branch branch = new Branch();
-        branch.setRestaurantId(restaurantId);
-        branch.setName(req.name().trim());
-        branch.setAddress(
-                req.address() == null ? null : req.address().trim()
-        );
-
-        return BranchResponse.from(branches.save(branch));
+        return branchManagement.createBranch(restaurantId, req);
     }
 
     /** Deactivate a branch without allowing deletion of active tables. */
     @Transactional
     public void deactivateBranch(UUID restaurantId, UUID branchId) {
-        Branch branch = branches.findByIdAndRestaurantId(
-                        branchId, restaurantId)
-                .orElseThrow(() -> new ApiException(
-                        HttpStatus.NOT_FOUND, "Branch not found"));
-
-        long activeTables =
-                tables.countByBranchIdAndActiveTrue(branch.getId());
-
-        if (activeTables > 0) {
-            throw new ApiException(
-                    HttpStatus.CONFLICT,
-                    "Branch has " + activeTables
-                            + " active table(s). Deactivate all tables first."
-            );
-        }
-
-        branch.setActive(false);
-    }
-
-    private Restaurant requireRestaurant(UUID restaurantId) {
-        return restaurants.findById(restaurantId)
-                .orElseThrow(() -> new ApiException(
-                        HttpStatus.NOT_FOUND, "Restaurant not found"));
+        branchManagement.deactivateBranch(restaurantId, branchId);
     }
 }
