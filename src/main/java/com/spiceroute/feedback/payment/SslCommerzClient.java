@@ -19,6 +19,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.domain.Payment;
+import com.spiceroute.feedback.domain.OrderPayment;
 
 @Component
 public class SslCommerzClient {
@@ -112,6 +113,34 @@ public class SslCommerzClient {
         }
     }
 
+    public SslCommerzSessionResponse createOrderSession(OrderPayment payment, String successUrl, String failUrl, String cancelUrl, String ipnUrl) {
+        requireConfiguration();
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("store_id", properties.getStoreId());
+        form.add("store_passwd", properties.getStorePassword());
+        form.add("total_amount", payment.getAmountBdt().setScale(2).toPlainString());
+        form.add("currency", "BDT");
+        form.add("tran_id", payment.getMerchantTransactionId());
+        form.add("success_url", successUrl); form.add("fail_url", failUrl);
+        form.add("cancel_url", cancelUrl); form.add("ipn_url", ipnUrl);
+        form.add("cus_name", payment.getCustomerName()); form.add("cus_email", payment.getCustomerEmail());
+        form.add("cus_phone", payment.getCustomerPhone()); form.add("cus_add1", payment.getCustomerAddress());
+        form.add("cus_city", payment.getCustomerCity()); form.add("cus_postcode", payment.getCustomerPostalCode());
+        form.add("cus_country", "Bangladesh"); form.add("shipping_method", "NO");
+        form.add("product_name", "Restaurant food order"); form.add("product_category", "Food");
+        form.add("product_profile", "general");
+        try {
+            SslCommerzSessionResponse response = restClient.post().uri(properties.getSessionApiUrl())
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED).accept(MediaType.APPLICATION_JSON)
+                .body(form).retrieve().body(SslCommerzSessionResponse.class);
+            if (response == null || !"SUCCESS".equalsIgnoreCase(response.status()) || response.gatewayPageUrl() == null || response.gatewayPageUrl().isBlank())
+                throw new ApiException(HttpStatus.BAD_GATEWAY, "SSLCommerz could not initialize the order payment.");
+            validateGatewayPageUrl(response.gatewayPageUrl()); return response;
+        } catch (RestClientException exception) {
+            logGatewayFailure("order payment session initialization", exception);
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "Unable to connect to the payment gateway.");
+        }
+    }
     public SslCommerzTransactionQueryResponse queryTransaction(
             String transactionId
     ) {
