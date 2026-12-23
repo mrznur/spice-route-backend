@@ -15,4 +15,8 @@ public record BranchRequest(
         Boolean orderTimerEnabled,
         Boolean orderTimerCustomerVisible,
         @Min(1) @Max(240) Integer defaultPreparationMinutes
-) {}
+) {
+    public BranchRequest(String name, String address, Boolean active, UUID restaurantId) {
+        this(name, address, active, restaurantId, null, null, null);
+    }
+}
