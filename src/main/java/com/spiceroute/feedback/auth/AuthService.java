@@ -1,12 +1,9 @@
 package com.spiceroute.feedback.auth;
 
-import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.Base64;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
@@ -36,9 +33,6 @@ public class AuthService {
     private static final int REGISTRATION_MAX_ATTEMPTS = 5;
     private static final Duration REGISTRATION_WINDOW = Duration.ofHours(1);
 
-    private static final int VERIFICATION_TOKEN_BYTES = 32;
-    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
-
     private final UserRepository users;
     private final RestaurantRepository restaurants;
     private final RefreshTokenRepository refreshTokens;
@@ -47,11 +41,7 @@ public class AuthService {
     private final SlidingWindowRateLimiter limiter;
     private final RefreshTokenRevocationService revocationService;
     private final SubscriptionService subscriptionService;
-    private final EmailService emailService;
-
-    private final long verificationTokenExpiryHours;
-    private final int resendMaxAttempts;
-    private final Duration resendWindow;
+    private final EmailVerificationService emailVerificationService;
     private final PasswordResetService passwordResetService;
 
     public AuthService(
@@ -79,10 +69,14 @@ public class AuthService {
         this.limiter = limiter;
         this.revocationService = revocationService;
         this.subscriptionService = subscriptionService;
-        this.emailService = emailService;
-        this.verificationTokenExpiryHours = verificationTokenExpiryHours;
-        this.resendMaxAttempts = resendMaxAttempts;
-        this.resendWindow = Duration.ofHours(resendWindowHours);
+        this.emailVerificationService = new EmailVerificationService(
+                users,
+                limiter,
+                emailService,
+                verificationTokenExpiryHours,
+                resendMaxAttempts,
+                resendWindowHours
+        );
         this.passwordResetService = new PasswordResetService(
                 users,
                 encoder,
@@ -140,14 +134,13 @@ public class AuthService {
         owner.setRestaurantId(restaurant.getId());
         owner.setEmailVerified(false);
 
-        // Generate and store verification token before first save
-        String rawToken = generateVerificationToken();
-        storeVerificationToken(owner, rawToken);
+        // Generate and store verification token before first save.
+        String rawToken = emailVerificationService.createAndStoreVerificationToken(owner);
 
         owner = users.save(owner);
 
         restaurant.setOwnerId(owner.getId());
-        sendVerificationEmail(owner, rawToken);
+        emailVerificationService.sendVerificationEmail(owner, rawToken);
 
         // Return user info without tokens (account not verified yet)
         return new AuthResponse(
@@ -200,70 +193,14 @@ public class AuthService {
 
     @Transactional
     public void verifyEmail(String token) {
-        String tokenHash = JwtService.hash(token);
-
-        User user = users.findByVerificationTokenHash(tokenHash)
-                .orElseThrow(() -> new ApiException(
-                        HttpStatus.BAD_REQUEST,
-                        "Invalid or expired verification token"
-                ));
-
-        // Email providers may pre-open verification links, and users may
-        // revisit them. Repeating verification with the same valid token is safe.
-        if (user.isEmailVerified()) {
-            return;
-        }
-
-        if (user.getVerificationTokenExpiresAt() == null
-                || user.getVerificationTokenExpiresAt().isBefore(Instant.now())) {
-            throw new ApiException(
-                    HttpStatus.BAD_REQUEST,
-                    "Verification token has expired"
-            );
-        }
-
-        // Mark as verified while retaining the token hash until expiry.
-        // This allows subsequent attempts with the same token to return
-        // the explicit "Email is already verified" response.
-        user.setEmailVerified(true);
+        emailVerificationService.verifyEmail(token);
     }
 
     @Transactional
-public void resendVerificationEmail(String email) {
-    String normalizedEmail = email.trim().toLowerCase();
-
-    String rateLimitKey = "resend-verification:" + normalizedEmail;
-
-    if (!limiter.tryAcquire(rateLimitKey, resendMaxAttempts, resendWindow)) {
-        throw new ApiException(
-                HttpStatus.TOO_MANY_REQUESTS,
-                "Too many resend attempts. Try again later."
-        );
+    public void resendVerificationEmail(String email) {
+        emailVerificationService.resendVerificationEmail(email);
     }
 
-    Optional<User> userOptional = users.findByEmail(normalizedEmail);
-
-    if (userOptional.isEmpty()) {
-        return;
-    }
-
-    User user = userOptional.get();
-
-    if (user.getRole() != Role.OWNER) {
-        return;
-    }
-
-    if (user.isEmailVerified()) {
-        throw new ApiException(
-                HttpStatus.BAD_REQUEST,
-                "Email is already verified"
-        );
-    }
-
-    String rawToken = generateVerificationToken();
-    storeVerificationToken(user, rawToken);
-    sendVerificationEmail(user, rawToken);
-}
     @Transactional
     public void requestPasswordReset(String email, String clientIp) {
         passwordResetService.requestPasswordReset(email, clientIp);
@@ -568,27 +505,6 @@ public void resendVerificationEmail(String email) {
                         user.getRestaurantId()
                 )
         );
-    }
-
-    private String generateVerificationToken() {
-        byte[] bytes = new byte[VERIFICATION_TOKEN_BYTES];
-        SECURE_RANDOM.nextBytes(bytes);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-    }
-
-    private void storeVerificationToken(User user, String rawToken) {
-        String tokenHash = JwtService.hash(rawToken);
-        Instant expiresAt = Instant.now().plus(verificationTokenExpiryHours, ChronoUnit.HOURS);
-
-        user.setVerificationTokenHash(tokenHash);
-        user.setVerificationTokenExpiresAt(expiresAt);
-    }
-
-    private void sendVerificationEmail(User user, String rawToken) {
-        // Do not report registration/resend as successful when delivery fails.
-        // The enclosing transaction rolls back, preserving the previous token
-        // on resend and preventing an unusable account from being created.
-        emailService.sendVerificationEmail(user.getEmail(), user.getName(), rawToken);
     }
 
     private String uniqueSlug(String name) {
