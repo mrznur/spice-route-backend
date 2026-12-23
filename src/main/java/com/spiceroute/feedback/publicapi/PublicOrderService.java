@@ -163,8 +163,8 @@ public class PublicOrderService {
  private static OrderCheckoutResponse checkoutResponse(OrderPayment p){return new OrderCheckoutResponse(p.getMerchantTransactionId(),p.getStatus().name(),p.getAmountBdt(), "BDT",p.getStatus()==OrderPaymentStatus.PENDING?p.getGatewayPageUrl():null);}
  private OrderResponse response(DiningOrder o,List<DiningOrderItem> items,DiningBill b,OrderPayment p){
   var list=items.stream().map(i->new OrderResponse.Item(i.getMenuItemId(),i.getItemName(),i.getUnitPriceBdt(),i.getQuantity(),i.getLineTotalBdt(),i.getSpecialInstructions())).toList();
-  java.time.Instant estimatedReadyAt=o.isPreparationTimerEnabled()&&o.getPreparationStartedAt()!=null?o.getPreparationStartedAt().plusSeconds(o.getPreparationMinutes()*60L):null;
-  boolean timerVisible=o.isPreparationTimerEnabled()&&o.isCustomerTimerVisible()&&o.getStatus()==OrderStatus.PREPARING&&estimatedReadyAt!=null;
-  return new OrderResponse(o.getOrderNumber(),o.getStatus().name(),o.getCreatedAt(),list,timerVisible,o.isPreparationTimerEnabled()?o.getPreparationMinutes():null,estimatedReadyAt,new OrderResponse.Bill(b.getId(),b.getBillNumber(),b.getStatus().name(),b.getCurrency(),b.getSubtotalBdt(),b.getTotalBdt(),b.getGeneratedAt(),p==null?"NONE":p.getStatus().name(),p==null?null:p.getGatewayPageUrl()));
+  boolean timerVisible=o.isPreparationTimerEnabled()&&o.isCustomerTimerVisible()&&o.getStatus()==OrderStatus.PREPARING&&o.getPreparationStartedAt()!=null;
+  java.time.Instant estimatedReadyAt=timerVisible?o.getPreparationStartedAt().plusSeconds(o.getPreparationMinutes()*60L):null;
+  return new OrderResponse(o.getOrderNumber(),o.getStatus().name(),o.getCreatedAt(),list,timerVisible,timerVisible?o.getPreparationMinutes():null,estimatedReadyAt,new OrderResponse.Bill(b.getId(),b.getBillNumber(),b.getStatus().name(),b.getCurrency(),b.getSubtotalBdt(),b.getTotalBdt(),b.getGeneratedAt(),p==null?"NONE":p.getStatus().name(),p==null?null:p.getGatewayPageUrl()));
  }
 }
