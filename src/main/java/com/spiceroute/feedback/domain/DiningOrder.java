@@ -16,6 +16,10 @@ public class DiningOrder {
     @Column(name="order_number", nullable=false, unique=true, length=32) private String orderNumber;
     @Enumerated(EnumType.STRING) @Column(nullable=false, length=20) private OrderStatus status;
     @Column(name="customer_note", length=500) private String customerNote;
+    @Column(name="preparation_timer_enabled", nullable=false) private boolean preparationTimerEnabled = true;
+    @Column(name="customer_timer_visible", nullable=false) private boolean customerTimerVisible = true;
+    @Column(name="preparation_minutes", nullable=false) private int preparationMinutes = 20;
+    @Column(name="preparation_started_at") private Instant preparationStartedAt;
     @Column(name="subtotal_bdt", nullable=false, precision=12, scale=2) private BigDecimal subtotalBdt;
     @Column(name="total_bdt", nullable=false, precision=12, scale=2) private BigDecimal totalBdt;
     @Column(name="created_at", nullable=false, updatable=false) private Instant createdAt;
@@ -30,6 +34,10 @@ public class DiningOrder {
     public String getOrderNumber(){return orderNumber;} public void setOrderNumber(String v){orderNumber=v;}
     public OrderStatus getStatus(){return status;} public void setStatus(OrderStatus v){status=v;}
     public String getCustomerNote(){return customerNote;} public void setCustomerNote(String v){customerNote=v;}
+    public boolean isPreparationTimerEnabled(){return preparationTimerEnabled;} public void setPreparationTimerEnabled(boolean v){preparationTimerEnabled=v;}
+    public boolean isCustomerTimerVisible(){return customerTimerVisible;} public void setCustomerTimerVisible(boolean v){customerTimerVisible=v;}
+    public int getPreparationMinutes(){return preparationMinutes;} public void setPreparationMinutes(int v){preparationMinutes=v;}
+    public Instant getPreparationStartedAt(){return preparationStartedAt;} public void setPreparationStartedAt(Instant v){preparationStartedAt=v;}
     public BigDecimal getSubtotalBdt(){return subtotalBdt;} public void setSubtotalBdt(BigDecimal v){subtotalBdt=v;}
     public BigDecimal getTotalBdt(){return totalBdt;} public void setTotalBdt(BigDecimal v){totalBdt=v;}
     public Instant getCreatedAt(){return createdAt;}

@@ -4,6 +4,7 @@ import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.dining.*;
 import com.spiceroute.feedback.domain.*;
 import com.spiceroute.feedback.menu.MenuItemRepository;
+import com.spiceroute.feedback.branch.BranchRepository;
 import com.spiceroute.feedback.publicapi.*;
 import com.spiceroute.feedback.payment.SslCommerzClient;
 import org.springframework.http.HttpStatus;
@@ -24,14 +25,15 @@ public class PublicOrderService {
  private final DiningBillRepository bills;
  private final OrderPaymentRepository payments;
  private final MenuItemRepository menuItems;
+ private final BranchRepository branches;
  private final SslCommerzClient gateway;
  private final String publicBaseUrl;
  private final String frontendBaseUrl;
  public PublicOrderService(DiningSessionRepository sessions,DiningOrderRepository orders,DiningOrderItemRepository orderItems,
-   DiningBillRepository bills,OrderPaymentRepository payments,MenuItemRepository menuItems,SslCommerzClient gateway,
+   DiningBillRepository bills,OrderPaymentRepository payments,MenuItemRepository menuItems,BranchRepository branches,SslCommerzClient gateway,
    @org.springframework.beans.factory.annotation.Value("${app.public-base-url}") String publicBaseUrl,
    @org.springframework.beans.factory.annotation.Value("${app.frontend-base-url:http://localhost:3000}") String frontendBaseUrl){
-  this.sessions=sessions;this.orders=orders;this.orderItems=orderItems;this.bills=bills;this.payments=payments;this.menuItems=menuItems;this.gateway=gateway;
+  this.sessions=sessions;this.orders=orders;this.orderItems=orderItems;this.bills=bills;this.payments=payments;this.menuItems=menuItems;this.branches=branches;this.gateway=gateway;
   this.publicBaseUrl=publicBaseUrl.replaceAll("/+$","");this.frontendBaseUrl=frontendBaseUrl.replaceAll("/+$","");
  }
 
@@ -39,9 +41,11 @@ public class PublicOrderService {
  public OrderResponse placeOrder(String token,PlaceOrderRequest request){
   DiningSession session=requireOpenSession(token);
   if(orders.findByDiningSessionId(session.getId()).isPresent()) throw new ApiException(HttpStatus.CONFLICT,"An order has already been placed for this dining session.");
+  Branch branch=branches.findById(session.getBranchId()).filter(Branch::isActive).filter(value->value.getRestaurantId().equals(session.getRestaurantId())).orElseThrow(()->new ApiException(HttpStatus.GONE,"This branch is no longer active."));
   DiningOrder order=new DiningOrder();order.setId(UUID.randomUUID());order.setRestaurantId(session.getRestaurantId());order.setBranchId(session.getBranchId());
   order.setTableId(session.getTableId());order.setDiningSessionId(session.getId());order.setOrderNumber("SR-"+UUID.randomUUID().toString().substring(0,8).toUpperCase(Locale.ROOT));
   order.setStatus(OrderStatus.RECEIVED);order.setCustomerNote(blank(request.customerNote()));
+  order.setPreparationTimerEnabled(branch.isOrderTimerEnabled());order.setCustomerTimerVisible(branch.isOrderTimerEnabled()&&branch.isOrderTimerCustomerVisible());order.setPreparationMinutes(branch.getDefaultPreparationMinutes());
   BigDecimal subtotal=BigDecimal.ZERO;List<DiningOrderItem> savedItems=new ArrayList<>();
   for(PlaceOrderRequest.Item requested:request.items()){
    MenuItem item=menuItems.findByIdAndRestaurantId(requested.menuItemId(),session.getRestaurantId())
@@ -74,6 +78,7 @@ public class PublicOrderService {
   DiningSession session=requireOpenSession(token);
   DiningOrder order=orders.findByDiningSessionId(session.getId()).orElseThrow(()->new ApiException(HttpStatus.NOT_FOUND,"Order not found."));
   DiningBill bill=bills.findByOrderId(order.getId()).orElseThrow();
+  if(order.getStatus()==OrderStatus.CANCELLED)throw new ApiException(HttpStatus.CONFLICT,"This order was cancelled and cannot be paid.");
   if(bill.getStatus()!=BillStatus.UNPAID)throw new ApiException(HttpStatus.CONFLICT,"This bill has already been paid or voided.");
   OrderPayment existing=payments.findByBillIdAndIdempotencyKey(bill.getId(),idempotencyKey).orElse(null);
   if(existing!=null){
@@ -158,6 +163,8 @@ public class PublicOrderService {
  private static OrderCheckoutResponse checkoutResponse(OrderPayment p){return new OrderCheckoutResponse(p.getMerchantTransactionId(),p.getStatus().name(),p.getAmountBdt(), "BDT",p.getStatus()==OrderPaymentStatus.PENDING?p.getGatewayPageUrl():null);}
  private OrderResponse response(DiningOrder o,List<DiningOrderItem> items,DiningBill b,OrderPayment p){
   var list=items.stream().map(i->new OrderResponse.Item(i.getMenuItemId(),i.getItemName(),i.getUnitPriceBdt(),i.getQuantity(),i.getLineTotalBdt(),i.getSpecialInstructions())).toList();
-  return new OrderResponse(o.getOrderNumber(),o.getStatus().name(),o.getCreatedAt(),list,new OrderResponse.Bill(b.getId(),b.getBillNumber(),b.getStatus().name(),b.getCurrency(),b.getSubtotalBdt(),b.getTotalBdt(),b.getGeneratedAt(),p==null?"NONE":p.getStatus().name(),p==null?null:p.getGatewayPageUrl()));
+  java.time.Instant estimatedReadyAt=o.isPreparationTimerEnabled()&&o.getPreparationStartedAt()!=null?o.getPreparationStartedAt().plusSeconds(o.getPreparationMinutes()*60L):null;
+  boolean timerVisible=o.isPreparationTimerEnabled()&&o.isCustomerTimerVisible()&&o.getStatus()==OrderStatus.PREPARING&&estimatedReadyAt!=null;
+  return new OrderResponse(o.getOrderNumber(),o.getStatus().name(),o.getCreatedAt(),list,timerVisible,o.isPreparationTimerEnabled()?o.getPreparationMinutes():null,estimatedReadyAt,new OrderResponse.Bill(b.getId(),b.getBillNumber(),b.getStatus().name(),b.getCurrency(),b.getSubtotalBdt(),b.getTotalBdt(),b.getGeneratedAt(),p==null?"NONE":p.getStatus().name(),p==null?null:p.getGatewayPageUrl()));
  }
 }

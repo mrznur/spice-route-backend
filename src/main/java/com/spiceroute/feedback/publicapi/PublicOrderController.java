@@ -20,7 +20,7 @@ public class PublicOrderController {
  public OrderResponse get(@PathVariable String sessionToken){return service.getOrder(sessionToken);}
  @PostMapping("/sessions/{sessionToken}/checkout")
  public OrderCheckoutResponse checkout(@PathVariable String sessionToken,@Valid @RequestBody OrderCheckoutRequest request,@RequestHeader("Idempotency-Key") String key){return service.startCheckout(sessionToken,request,key);}
- @PostMapping("/order-payments/success") public ResponseEntity<Void> success(@RequestParam(required=false,name="tran_id") String tran,@RequestParam(required=false,name="val_id") String val){String status=service.handleCallback(tran,val);return redirect(status,service.getPaymentQrToken(tran));}
+ @PostMapping("/order-payments/success") public ResponseEntity<Void> success(@RequestParam(required=false,name="tran_id") String tran,@RequestParam(required=false,name="val_id") String val){String status=service.handleCallback(tran,val);return redirect("review".equals(status)?"review":"success".equals(status)?"success":"pending",service.getPaymentQrToken(tran));}
  @PostMapping("/order-payments/ipn") public ResponseEntity<Void> ipn(@RequestParam(required=false,name="tran_id") String tran,@RequestParam(required=false,name="val_id") String val){service.handleCallback(tran,val);return ResponseEntity.ok().build();}
  @PostMapping("/order-payments/fail") public ResponseEntity<Void> fail(@RequestParam(required=false,name="tran_id") String tran){return redirect("pending",service.getPaymentQrToken(tran));}
  @PostMapping("/order-payments/cancel") public ResponseEntity<Void> cancel(@RequestParam(required=false,name="tran_id") String tran){return redirect("pending",service.getPaymentQrToken(tran));}

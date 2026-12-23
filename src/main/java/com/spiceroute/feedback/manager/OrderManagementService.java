@@ -36,6 +36,7 @@ public class OrderManagementService {
    case COMPLETED,CANCELLED -> false;
   };
   if(!allowed)throw new ApiException(HttpStatus.CONFLICT,"This order status transition is not allowed.");
+  if(next==OrderStatus.PREPARING&&order.isPreparationTimerEnabled())order.setPreparationStartedAt(java.time.Instant.now());
   order.setStatus(next);orders.save(order);return toResponse(order);
  }
  private ManagedOrderResponse toResponse(DiningOrder order){
