@@ -1,37 +1,24 @@
-
 package com.spiceroute.feedback.restaurant;
 
 import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.domain.Restaurant;
-import com.spiceroute.feedback.restaurant.RestaurantRepository;
 import com.spiceroute.feedback.security.CurrentUser;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
-import javax.imageio.ImageIO;
-import java.awt.image.BufferedImage;
 import java.io.IOException;
-import java.io.InputStream;
-import java.util.Arrays;
-import java.util.List;
 
 @Service
 public class RestaurantService {
 
     private final RestaurantRepository restaurants;
-
-    private static final long MAX_LOGO_SIZE = 2 * 1024 * 1024; // 2 MB
-    private static final List<String> ALLOWED_MIME_TYPES = List.of(
-            "image/png",
-            "image/jpeg",
-            "image/webp"
-    );
-    private static final List<String> ALLOWED_EXTENSIONS = List.of("png", "jpg", "jpeg", "webp");
+    private final RestaurantLogoValidationService logoValidation;
 
     public RestaurantService(RestaurantRepository restaurants) {
         this.restaurants = restaurants;
+        this.logoValidation = new RestaurantLogoValidationService();
     }
 
     /** B6.4 — Owner fetches their own restaurant. */
@@ -67,13 +54,13 @@ public class RestaurantService {
     public RestaurantResponse uploadLogo(MultipartFile file) {
         Restaurant restaurant = loadOwnerRestaurant();
 
-        validateLogoFile(file);
+        logoValidation.validateLogoFile(file);
 
         try {
             byte[] imageBytes = file.getBytes();
 
             // Validate image content by reading it
-            validateImageContent(imageBytes, file.getContentType());
+            logoValidation.validateImageContent(imageBytes, file.getContentType());
 
             restaurant.setLogoImage(imageBytes);
             restaurant.setLogoMimeType(file.getContentType());
@@ -134,60 +121,6 @@ public class RestaurantService {
                 restaurant.getLogoMimeType(),
                 restaurant.getLogoFilename()
         );
-    }
-
-    private void validateLogoFile(MultipartFile file) {
-        if (file == null || file.isEmpty()) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "No file uploaded");
-        }
-
-        if (file.getSize() > MAX_LOGO_SIZE) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "File size exceeds 2 MB limit");
-        }
-
-        String contentType = file.getContentType();
-        if (contentType == null || !ALLOWED_MIME_TYPES.contains(contentType)) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Unsupported file type. Only PNG, JPEG, and WebP are allowed");
-        }
-
-        String originalFilename = file.getOriginalFilename();
-        if (originalFilename != null) {
-            String extension = originalFilename.substring(originalFilename.lastIndexOf('.') + 1).toLowerCase();
-            if (!ALLOWED_EXTENSIONS.contains(extension)) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "Unsupported file extension. Only PNG, JPEG, and WebP are allowed");
-            }
-        }
-    }
-
-    private void validateImageContent(byte[] imageBytes, String contentType) throws IOException {
-        try (InputStream is = new java.io.ByteArrayInputStream(imageBytes)) {
-            BufferedImage image = ImageIO.read(is);
-            if (image == null) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid or corrupted image file");
-            }
-
-            // Verify the image format matches the declared MIME type
-            String formatName = getImageFormatName(image, contentType);
-            if (formatName == null) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "Image format does not match declared type");
-            }
-
-            // Basic dimension check - prevent extremely large dimensions
-            if (image.getWidth() > 5000 || image.getHeight() > 5000) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "Image dimensions too large (max 5000x5000)");
-            }
-        }
-    }
-
-    private String getImageFormatName(BufferedImage image, String contentType) {
-        // Try to determine format from image content
-        // This is a basic check - in production you might use a more robust library
-        return switch (contentType) {
-            case "image/png" -> "png";
-            case "image/jpeg" -> "jpeg";
-            case "image/webp" -> "webp";
-            default -> null;
-        };
     }
 
     private Restaurant loadOwnerRestaurant() {
