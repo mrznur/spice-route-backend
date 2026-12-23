@@ -199,7 +199,7 @@ class EmailIntegrationTest extends BaseEmailIntegrationTest {
     }
 
     @Test
-    void consumedVerificationTokenCannotBeReused() throws Exception {
+    void repeatedVerificationWithConsumedTokenIsIdempotent() throws Exception {
         // Given: Register and verify
         RegisterRequest request = new RegisterRequest(
                 "Test Owner",
@@ -213,15 +213,14 @@ class EmailIntegrationTest extends BaseEmailIntegrationTest {
         // First verification succeeds
         authService.verifyEmail(token);
 
-        // Second attempt with same token returns "already verified" (idempotent)
-        ApiException exception = assertThrows(ApiException.class,
-                () -> authService.verifyEmail(token));
-        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
-        assertEquals("Email is already verified", exception.getMessage());
+        // Repeated verification is intentionally safe for pre-opened/revisited links.
+        assertDoesNotThrow(() -> authService.verifyEmail(token));
+        User verifiedUser = userRepository.findByEmail(testEmail).orElseThrow();
+        assertTrue(verifiedUser.isEmailVerified());
     }
 
     @Test
-    void alreadyVerifiedEmailRejected() throws Exception {
+    void alreadyVerifiedEmailVerificationIsIdempotent() throws Exception {
         // Given: Register and verify
         RegisterRequest request = new RegisterRequest(
                 "Test Owner",
@@ -233,10 +232,9 @@ class EmailIntegrationTest extends BaseEmailIntegrationTest {
         String token = extractTokenFromEmail("Verify your Spice Route account");
         authService.verifyEmail(token);
 
-        // Second verification attempt should fail
-        ApiException exception = assertThrows(ApiException.class,
-                () -> authService.verifyEmail(token));
-        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
-        assertEquals("Email is already verified", exception.getMessage());
+        // A repeated request with the retained token must remain idempotent.
+        assertDoesNotThrow(() -> authService.verifyEmail(token));
+        User verifiedUser = userRepository.findByEmail(testEmail).orElseThrow();
+        assertTrue(verifiedUser.isEmailVerified());
     }
 }
