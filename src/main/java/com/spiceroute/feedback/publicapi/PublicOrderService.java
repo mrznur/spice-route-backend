@@ -68,6 +68,7 @@ public class PublicOrderService {
   return response(order,orderItems.findByOrderId(order.getId()),bill,payment);
  }
 
+ @Transactional
  public OrderCheckoutResponse startCheckout(String token,OrderCheckoutRequest request,String idempotencyKey){
   if(!StringUtils.hasText(idempotencyKey)||idempotencyKey.length()>100)throw new ApiException(HttpStatus.BAD_REQUEST,"A valid Idempotency-Key header is required.");
   DiningSession session=requireOpenSession(token);
@@ -89,7 +90,6 @@ public class PublicOrderService {
   }catch(RuntimeException ex){payment.setStatus(OrderPaymentStatus.FAILED);payments.save(payment);throw ex;}
  }
 
- @Transactional
  @Transactional
  public String handleCallback(String transactionId,String validationId){
   if(!StringUtils.hasText(transactionId)||!StringUtils.hasText(validationId))return "pending";
