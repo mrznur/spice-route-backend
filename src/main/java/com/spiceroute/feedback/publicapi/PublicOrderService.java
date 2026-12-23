@@ -76,9 +76,17 @@ public class PublicOrderService {
   DiningBill bill=bills.findByOrderId(order.getId()).orElseThrow();
   if(bill.getStatus()!=BillStatus.UNPAID)throw new ApiException(HttpStatus.CONFLICT,"This bill has already been paid or voided.");
   OrderPayment existing=payments.findByBillIdAndIdempotencyKey(bill.getId(),idempotencyKey).orElse(null);
-  if(existing!=null)return checkoutResponse(existing);
+  if(existing!=null){
+   if(existing.getStatus()==OrderPaymentStatus.PENDING)reconcilePendingPayment(existing);
+   return checkoutResponse(existing);
+  }
   OrderPayment pending=payments.findFirstByBillIdAndStatusOrderByCreatedAtDesc(bill.getId(),OrderPaymentStatus.PENDING).orElse(null);
-  if(pending!=null&&StringUtils.hasText(pending.getGatewayPageUrl()))return checkoutResponse(pending);
+  if(pending!=null){
+   reconcilePendingPayment(pending);
+   if(pending.getStatus()==OrderPaymentStatus.PENDING)return checkoutResponse(pending);
+   if(pending.getStatus()==OrderPaymentStatus.VALID||pending.getStatus()==OrderPaymentStatus.REVIEW_REQUIRED)
+    throw new ApiException(HttpStatus.CONFLICT,"The previous payment has been processed or requires review. Please refresh the bill.");
+  }
   OrderPayment payment=new OrderPayment();payment.setId(UUID.randomUUID());payment.setBillId(bill.getId());payment.setMerchantTransactionId("SRP"+UUID.randomUUID().toString().replace("-","").substring(0,28).toUpperCase(Locale.ROOT));
   payment.setIdempotencyKey(idempotencyKey);payment.setAmountBdt(bill.getTotalBdt());payment.setQrToken(findQrToken(session.getTableId()));
   payment.setCustomerName(request.customerName().trim());payment.setCustomerEmail(request.customerEmail().trim());payment.setCustomerPhone(request.customerPhone().trim());
@@ -116,10 +124,38 @@ public class PublicOrderService {
  public String getPaymentQrToken(String transactionId){return payments.findByMerchantTransactionId(transactionId).map(OrderPayment::getQrToken).orElse(null);}
  private DiningSession requireOpenSession(String token){return sessions.findByPublicTokenAndStatus(token,DiningSessionStatus.OPEN.name()).orElseThrow(()->new ApiException(HttpStatus.GONE,"This dining session is closed or invalid."));}
  private DiningSession requireSession(String token){return sessions.findByPublicToken(token).orElseThrow(()->new ApiException(HttpStatus.NOT_FOUND,"Dining session not found."));}
+ private void reconcilePendingPayment(OrderPayment payment){
+  var query=gateway.queryTransaction(payment.getMerchantTransactionId());
+  if(query==null||!"DONE".equalsIgnoreCase(query.apiConnect()))
+   throw new ApiException(HttpStatus.BAD_GATEWAY,"SSLCommerz could not confirm the previous payment status. Please try again shortly.");
+  var record=query.element()==null?null:query.element().stream()
+   .filter(item->item!=null&&payment.getMerchantTransactionId().equals(item.transactionId())).findFirst().orElse(null);
+  if(record==null)
+   throw new ApiException(HttpStatus.CONFLICT,"The previous checkout is awaiting gateway confirmation. Please try again later.");
+  String status=record.status()==null?"":record.status().trim().toUpperCase(Locale.ROOT);
+  if("FAILED".equals(status)||"CANCELLED".equals(status)||"CANCELED".equals(status)){
+   payment.setStatus("FAILED".equals(status)?OrderPaymentStatus.FAILED:OrderPaymentStatus.CANCELLED);
+   payment.setSslcommerzGatewayStatus(record.status());
+   payments.save(payment);
+   return;
+  }
+  if("VALID".equals(status)||"VALIDATED".equals(status)){
+   if(!StringUtils.hasText(record.validationId()))
+    throw new ApiException(HttpStatus.BAD_GATEWAY,"SSLCommerz reported a completed transaction without a validation ID.");
+   var validation=gateway.validateTransaction(record.validationId());
+   String result=settle(payment.getMerchantTransactionId(),record.validationId(),validation);
+   if(!"success".equals(result)&&!"review".equals(result))
+    throw new ApiException(HttpStatus.CONFLICT,"The previous payment could not yet be verified. Please retry shortly.");
+   payment.setStatus("success".equals(result)?OrderPaymentStatus.VALID:OrderPaymentStatus.REVIEW_REQUIRED);
+   return;
+  }
+  if(!"PENDING".equals(status))
+   throw new ApiException(HttpStatus.CONFLICT,"The previous payment is still being processed by SSLCommerz.");
+ }
  private String findQrToken(UUID tableId){return sessions.findTableQrToken(tableId).orElseThrow(()->new ApiException(HttpStatus.NOT_FOUND,"Table not found."));}
  private static boolean amountMatches(BigDecimal expected,String actual){try{return expected.compareTo(new BigDecimal(actual))==0;}catch(Exception e){return false;}}
  private static String blank(String s){return s==null||s.isBlank()?null:s.trim();}
- private static OrderCheckoutResponse checkoutResponse(OrderPayment p){return new OrderCheckoutResponse(p.getMerchantTransactionId(),p.getStatus().name(),p.getAmountBdt(), "BDT",p.getGatewayPageUrl());}
+ private static OrderCheckoutResponse checkoutResponse(OrderPayment p){return new OrderCheckoutResponse(p.getMerchantTransactionId(),p.getStatus().name(),p.getAmountBdt(), "BDT",p.getStatus()==OrderPaymentStatus.PENDING?p.getGatewayPageUrl():null);}
  private OrderResponse response(DiningOrder o,List<DiningOrderItem> items,DiningBill b,OrderPayment p){
   var list=items.stream().map(i->new OrderResponse.Item(i.getMenuItemId(),i.getItemName(),i.getUnitPriceBdt(),i.getQuantity(),i.getLineTotalBdt(),i.getSpecialInstructions())).toList();
   return new OrderResponse(o.getOrderNumber(),o.getStatus().name(),o.getCreatedAt(),list,new OrderResponse.Bill(b.getId(),b.getBillNumber(),b.getStatus().name(),b.getCurrency(),b.getSubtotalBdt(),b.getTotalBdt(),b.getGeneratedAt(),p==null?"NONE":p.getStatus().name(),p==null?null:p.getGatewayPageUrl()));
