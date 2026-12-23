@@ -22,8 +22,6 @@ import com.spiceroute.feedback.security.CurrentUser;
 public class PaymentService {
 
     private final PaymentWorkflowService workflow;
-    private final SslCommerzClient gateway;
-    private final String publicBaseUrl;
     private final PaymentGatewayOrchestrationService gatewayOrchestration;
 
     public PaymentService(
@@ -32,10 +30,9 @@ public class PaymentService {
             @Value("${app.public-base-url}") String publicBaseUrl
     ) {
         this.workflow = workflow;
-        this.gateway = gateway;
-        this.publicBaseUrl = publicBaseUrl.replaceAll("/+$", "");
+        String normalizedPublicBaseUrl = publicBaseUrl.replaceAll("/+$", "");
         this.gatewayOrchestration = new PaymentGatewayOrchestrationService(
-                workflow, gateway, this.publicBaseUrl
+                workflow, gateway, normalizedPublicBaseUrl
         );
     }
 
@@ -183,6 +180,17 @@ public class PaymentService {
         // Reuse the existing gateway reconciliation and validation path.
         // Never create a second payment or a new gateway session here.
         return gatewayOrchestration.reconcilePendingPayment(payment, true);
+    }
+
+    private CheckoutResponse toResponse(Payment payment) {
+        return new CheckoutResponse(
+                payment.getId(),
+                payment.getMerchantTransactionId(),
+                payment.getAmountBdt(),
+                payment.getCurrency(),
+                payment.getStatus().name(),
+                payment.getGatewayPageUrl()
+        );
     }
 
     /** Gateway validation and callback handling are delegated to the gateway boundary. */
