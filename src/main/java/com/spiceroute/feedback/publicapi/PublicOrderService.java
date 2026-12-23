@@ -68,7 +68,7 @@ public class PublicOrderService {
   DiningSession session=requireSession(token);
   DiningOrder order=orders.findByDiningSessionId(session.getId()).orElseThrow(()->new ApiException(HttpStatus.NOT_FOUND,"No order has been placed for this dining session."));
   DiningBill bill=bills.findByOrderId(order.getId()).orElseThrow();
-  OrderPayment payment=payments.findFirstByBillIdAndStatusOrderByCreatedAtDesc(bill.getId(),OrderPaymentStatus.PENDING).orElse(null);
+  OrderPayment payment=payments.findFirstByBillIdOrderByCreatedAtDesc(bill.getId()).orElse(null);
   return response(order,orderItems.findByOrderId(order.getId()),bill,payment);
  }
 
@@ -165,6 +165,6 @@ public class PublicOrderService {
   var list=items.stream().map(i->new OrderResponse.Item(i.getMenuItemId(),i.getItemName(),i.getUnitPriceBdt(),i.getQuantity(),i.getLineTotalBdt(),i.getSpecialInstructions())).toList();
   boolean timerVisible=o.isPreparationTimerEnabled()&&o.isCustomerTimerVisible()&&o.getStatus()==OrderStatus.PREPARING&&o.getPreparationStartedAt()!=null;
   java.time.Instant estimatedReadyAt=timerVisible?o.getPreparationStartedAt().plusSeconds(o.getPreparationMinutes()*60L):null;
-  return new OrderResponse(o.getOrderNumber(),o.getStatus().name(),o.getCreatedAt(),list,timerVisible,timerVisible?o.getPreparationMinutes():null,estimatedReadyAt,new OrderResponse.Bill(b.getId(),b.getBillNumber(),b.getStatus().name(),b.getCurrency(),b.getSubtotalBdt(),b.getTotalBdt(),b.getGeneratedAt(),p==null?"NONE":p.getStatus().name(),p==null?null:p.getGatewayPageUrl()));
+  return new OrderResponse(o.getOrderNumber(),o.getStatus().name(),o.getCreatedAt(),list,timerVisible,o.isPreparationTimerEnabled()&&o.isCustomerTimerVisible()?o.getPreparationMinutes():null,estimatedReadyAt,new OrderResponse.Bill(b.getId(),b.getBillNumber(),b.getStatus().name(),b.getCurrency(),b.getSubtotalBdt(),b.getTotalBdt(),b.getGeneratedAt(),p==null?"NONE":p.getStatus().name(),p==null||p.getStatus()!=OrderPaymentStatus.PENDING?null:p.getGatewayPageUrl()));
  }
 }
