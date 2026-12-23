@@ -50,7 +50,16 @@ public interface DiningSessionRepository extends JpaRepository<DiningSession, UU
     );
 
     Optional<DiningSession> findByPublicToken(String publicToken);
-    Optional<DiningSession> findByPublicTokenAndStatus(String publicToken, DiningSessionStatus status);
+    @Query(value = """
+            SELECT ds.* FROM dining_sessions ds
+            JOIN tables t ON t.id = ds.table_id AND t.restaurant_id = ds.restaurant_id AND t.branch_id = ds.branch_id
+            JOIN branches b ON b.id = ds.branch_id AND b.restaurant_id = ds.restaurant_id
+            JOIN restaurants r ON r.id = ds.restaurant_id
+            WHERE ds.public_token = :publicToken AND ds.status = :status
+              AND t.is_active = TRUE AND b.is_active = TRUE AND r.status = 'ACTIVE'
+            """, nativeQuery = true)
+    Optional<DiningSession> findByPublicTokenAndStatus(
+            @Param("publicToken") String publicToken, @Param("status") String status);
     @Query(value = "SELECT qr_token FROM tables WHERE id = :tableId", nativeQuery = true)
     Optional<String> findTableQrToken(@Param("tableId") UUID tableId);
 
