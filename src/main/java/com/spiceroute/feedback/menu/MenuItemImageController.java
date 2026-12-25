@@ -22,7 +22,7 @@ public class MenuItemImageController {
     }
 
     @PostMapping(value = "/api/menu/items/{id}/image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @PreAuthorize("hasRole('OWNER')")
+    @PreAuthorize("hasAnyRole('OWNER','MANAGER')")
     public ResponseEntity<Void> upload(@PathVariable UUID id, @RequestPart("file") MultipartFile file) {
         service.upload(id, file);
         return ResponseEntity.noContent().build();

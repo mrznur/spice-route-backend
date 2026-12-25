@@ -20,6 +20,8 @@ public class MenuItem {
     private String description;
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal price;
+    @Column(name = "discount_percent", nullable = false, precision = 5, scale = 2)
+    private BigDecimal discountPercent = BigDecimal.ZERO;
     @Column(name = "image_url", length = 2048)
     private String imageUrl;
     @Column(name = "image_data", columnDefinition = "BYTEA")
@@ -44,6 +46,7 @@ public class MenuItem {
     @PrePersist void onCreate() {
         Instant now = Instant.now();
         if (createdAt == null) createdAt = now;
+        if (discountPercent == null) discountPercent = BigDecimal.ZERO;
         updatedAt = now;
     }
     @PreUpdate void onUpdate() { updatedAt = Instant.now(); }
@@ -59,6 +62,13 @@ public class MenuItem {
     public void setDescription(String v) { description = v; }
     public BigDecimal getPrice() { return price; }
     public void setPrice(BigDecimal v) { price = v; }
+    public BigDecimal getDiscountPercent() { return discountPercent == null ? BigDecimal.ZERO : discountPercent; }
+    public void setDiscountPercent(BigDecimal v) { discountPercent = v == null ? BigDecimal.ZERO : v; }
+    public BigDecimal getDiscountedPrice() {
+        return price.multiply(BigDecimal.ONE.subtract(getDiscountPercent()
+                .divide(new BigDecimal("100"), 4, java.math.RoundingMode.HALF_UP)))
+                .setScale(2, java.math.RoundingMode.HALF_UP);
+    }
     public String getImageUrl() { return imageUrl; }
     public void setImageUrl(String v) { imageUrl = v; }
     public byte[] getImageData() { return imageData; }

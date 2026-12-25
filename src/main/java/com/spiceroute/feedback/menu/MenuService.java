@@ -8,6 +8,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
@@ -91,10 +92,15 @@ public class MenuService {
             throw new ApiException(HttpStatus.BAD_REQUEST,
                     "External image URLs are not supported. Upload the image file instead.");
         }
+        BigDecimal discount = request.discountPercent() == null ? BigDecimal.ZERO : request.discountPercent();
+        if (discount.compareTo(BigDecimal.ZERO) < 0 || discount.compareTo(new BigDecimal("100")) > 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Discount must be between 0 and 100 percent.");
+        }
         item.setCategoryId(category.getId());
         item.setName(request.name().trim());
         item.setDescription(request.description() == null ? null : request.description().trim());
         item.setPrice(request.price());
+        item.setDiscountPercent(discount);
         item.setImageUrl(null);
         if (request.active() != null) item.setActive(request.active());
         if (request.available() != null) item.setAvailable(request.available());

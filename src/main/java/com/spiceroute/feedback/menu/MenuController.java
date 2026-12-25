@@ -22,14 +22,12 @@ public class MenuController {
     public List<MenuCategoryResponse> listCategories() { return service.listCategories(); }
 
     @PostMapping("/categories")
-    @PreAuthorize("hasRole('OWNER')")
     @ResponseStatus(HttpStatus.CREATED)
     public MenuCategoryResponse createCategory(@Valid @RequestBody MenuCategoryRequest request) {
         return service.createCategory(request);
     }
 
     @PutMapping("/categories/{id}")
-    @PreAuthorize("hasRole('OWNER')")
     public MenuCategoryResponse updateCategory(
             @PathVariable UUID id, @Valid @RequestBody MenuCategoryRequest request) {
         return service.updateCategory(id, request);
@@ -41,14 +39,12 @@ public class MenuController {
     }
 
     @PostMapping("/items")
-    @PreAuthorize("hasRole('OWNER')")
     @ResponseStatus(HttpStatus.CREATED)
     public MenuItemResponse createItem(@Valid @RequestBody MenuItemRequest request) {
         return service.createItem(request);
     }
 
     @PutMapping("/items/{id}")
-    @PreAuthorize("hasRole('OWNER')")
     public MenuItemResponse updateItem(
             @PathVariable UUID id, @Valid @RequestBody MenuItemRequest request) {
         return service.updateItem(id, request);

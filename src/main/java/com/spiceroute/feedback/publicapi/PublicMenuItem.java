@@ -3,14 +3,20 @@ package com.spiceroute.feedback.publicapi;
 import com.spiceroute.feedback.domain.BranchMenuItemOverride;
 import com.spiceroute.feedback.domain.MenuItem;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.UUID;
 
-public record PublicMenuItem(UUID id, String name, String description, BigDecimal price, String imageUrl) {
+public record PublicMenuItem(UUID id, String name, String description, BigDecimal price,
+                             BigDecimal originalPrice, BigDecimal discountPercent, String imageUrl) {
     public static PublicMenuItem from(MenuItem item, BranchMenuItemOverride override) {
-        BigDecimal effectivePrice = override != null && override.getPrice() != null
+        BigDecimal basePrice = override != null && override.getPrice() != null
                 ? override.getPrice() : item.getPrice();
+        BigDecimal discount = item.getDiscountPercent();
+        BigDecimal effectivePrice = basePrice.multiply(BigDecimal.ONE.subtract(
+                discount.divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP)))
+                .setScale(2, RoundingMode.HALF_UP);
         String imageUrl = item.hasImage() ? "/api/public/menu-items/" + item.getId() + "/image" : null;
         return new PublicMenuItem(item.getId(), item.getName(), item.getDescription(),
-                effectivePrice, imageUrl);
+                effectivePrice, discount.signum() > 0 ? basePrice : null, discount, imageUrl);
     }
 }
