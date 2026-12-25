@@ -9,15 +9,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 @Service
 public class OrderManagementService {
  private final BranchService branches; private final DiningOrderRepository orders;
  private final DiningOrderItemRepository items; private final DiningBillRepository bills;
- private final DiningTableRepository tables;
- public OrderManagementService(BranchService branches,DiningOrderRepository orders,DiningOrderItemRepository items,DiningBillRepository bills,DiningTableRepository tables){
-  this.branches=branches;this.orders=orders;this.items=items;this.bills=bills;this.tables=tables;
+ private final DiningTableRepository tables; private final DiningSessionRepository sessions;
+ public OrderManagementService(BranchService branches,DiningOrderRepository orders,DiningOrderItemRepository items,
+   DiningBillRepository bills,DiningTableRepository tables,DiningSessionRepository sessions){
+  this.branches=branches;this.orders=orders;this.items=items;this.bills=bills;this.tables=tables;this.sessions=sessions;
  }
  @Transactional(readOnly=true)
  public List<ManagedOrderResponse> list(UUID branchId){
@@ -43,6 +43,7 @@ public class OrderManagementService {
   var rows=items.findByOrderId(order.getId()).stream().map(i->new ManagedOrderResponse.Item(i.getItemName(),i.getQuantity(),i.getUnitPriceBdt(),i.getLineTotalBdt(),i.getSpecialInstructions())).toList();
   DiningBill bill=bills.findByOrderId(order.getId()).orElseThrow();
   String table=tables.findByIdAndRestaurantId(order.getTableId(),order.getRestaurantId()).map(DiningTable::getLabel).orElse("Table");
-  return new ManagedOrderResponse(order.getId(),order.getOrderNumber(),order.getStatus().name(),table,order.getCreatedAt(),rows,bill.getBillNumber(),bill.getStatus().name(),bill.getTotalBdt());
+  boolean sessionOpen=sessions.findById(order.getDiningSessionId()).map(s->s.getStatus()==DiningSessionStatus.OPEN).orElse(false);
+  return new ManagedOrderResponse(order.getId(),order.getOrderNumber(),order.getStatus().name(),table,order.getCreatedAt(),rows,bill.getBillNumber(),bill.getStatus().name(),bill.getTotalBdt(),order.getDiningSessionId(),sessionOpen);
  }
 }
