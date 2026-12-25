@@ -117,6 +117,7 @@ class TableServiceTest {
     @Test
     void listIncludesOpenSessionAndCurrentOrderState() {
         DiningTable table = diningTable("Table 1", true);
+        ReflectionTestUtils.setField(table, "id", tableId);
         DiningSession session = mock(DiningSession.class);
         DiningOrder order = mock(DiningOrder.class);
         UUID sessionId = UUID.randomUUID();
