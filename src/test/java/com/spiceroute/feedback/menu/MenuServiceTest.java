@@ -70,7 +70,7 @@ class MenuServiceTest {
 
     private MenuItemRequest itemRequest(UUID requestedCategoryId) {
         return new MenuItemRequest(requestedCategoryId, "Chicken Biryani",
-                "Spiced rice", new BigDecimal("250.00"), null,
+                "Spiced rice", new BigDecimal("250.00"), null, null,
                 true, true, 0);
     }
 
