@@ -5,6 +5,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 public record ManagedOrderResponse(UUID id,String orderNumber,String status,String tableLabel,Instant createdAt,
- List<Item> items,String billNumber,String billStatus,BigDecimal total) {
+ List<Item> items,String billNumber,String billStatus,BigDecimal total,UUID sessionId,boolean sessionOpen) {
  public record Item(String name,int quantity,BigDecimal unitPrice,BigDecimal lineTotal,String specialInstructions) {}
 }
