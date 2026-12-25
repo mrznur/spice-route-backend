@@ -2,7 +2,6 @@ package com.spiceroute.feedback.menu;
 
 import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.domain.MenuItem;
-import com.spiceroute.feedback.domain.Restaurant;
 import com.spiceroute.feedback.domain.RestaurantStatus;
 import com.spiceroute.feedback.restaurant.RestaurantRepository;
 import com.spiceroute.feedback.security.CurrentUser;
@@ -11,7 +10,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.nio.file.Path;
 import java.util.UUID;
 
 @Service
@@ -32,7 +30,8 @@ public class MenuItemImageService {
         byte[] bytes = validation.validateAndRead(file);
         item.setImageData(bytes);
         item.setImageMimeType(file.getContentType());
-        String original = Path.of(file.getOriginalFilename()).getFileName().toString();
+        String original = file.getOriginalFilename().replace('\\', '/');
+        original = original.substring(original.lastIndexOf('/') + 1);
         item.setImageFilename(original.length() > 255 ? original.substring(original.length() - 255) : original);
         item.setImageSize((long) bytes.length);
         item.setImageUrl(null);
@@ -57,9 +56,10 @@ public class MenuItemImageService {
         MenuItem item = items.findById(itemId)
                 .filter(MenuItem::isActive)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Menu item image not found."));
-        Restaurant restaurant = restaurants.findById(item.getRestaurantId())
-                .filter(value -> value.getStatus() == RestaurantStatus.ACTIVE)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Menu item image not found."));
+        if (restaurants.findById(item.getRestaurantId())
+                .filter(value -> value.getStatus() == RestaurantStatus.ACTIVE).isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "Menu item image not found.");
+        }
         return imageData(item);
     }
 

@@ -5,9 +5,11 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.multipart.MultipartFile;
 
 import javax.imageio.ImageIO;
-import java.awt.image.BufferedImage;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.util.Iterator;
 import java.util.Locale;
 import java.util.Set;
 
@@ -37,17 +39,29 @@ final class MenuItemImageValidationService {
         }
         try {
             byte[] bytes = file.getBytes();
-            BufferedImage image = ImageIO.read(new ByteArrayInputStream(bytes));
-            if (image == null) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "The uploaded file is not a valid PNG or JPEG image.");
-            }
-            if (image.getWidth() > 5000 || image.getHeight() > 5000) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "Menu item image dimensions must not exceed 5000x5000.");
-            }
-            String actualFormat = ImageIO.getImageReaders(ImageIO.createImageInputStream(
-                    new ByteArrayInputStream(bytes))).hasNext() ? mimeType : null;
-            if (actualFormat == null) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "The uploaded image format could not be verified.");
+            try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
+                if (input == null) {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "The uploaded image could not be decoded.");
+                }
+                Iterator<ImageReader> readers = ImageIO.getImageReaders(input);
+                if (!readers.hasNext()) {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "The uploaded file is not a valid PNG or JPEG image.");
+                }
+                ImageReader reader = readers.next();
+                try {
+                    reader.setInput(input, true, true);
+                    String format = reader.getFormatName().toLowerCase(Locale.ROOT);
+                    boolean formatMatches = mimeType.equals("image/png") ? format.equals("png")
+                            : format.equals("jpeg") || format.equals("jpg");
+                    if (!formatMatches) {
+                        throw new ApiException(HttpStatus.BAD_REQUEST, "The image content does not match its declared type.");
+                    }
+                    if (reader.getWidth(0) > 5000 || reader.getHeight(0) > 5000) {
+                        throw new ApiException(HttpStatus.BAD_REQUEST, "Menu item image dimensions must not exceed 5000x5000.");
+                    }
+                } finally {
+                    reader.dispose();
+                }
             }
             return bytes;
         } catch (IOException e) {
