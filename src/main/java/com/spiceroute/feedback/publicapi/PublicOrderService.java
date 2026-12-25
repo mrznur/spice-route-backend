@@ -69,7 +69,10 @@ public class PublicOrderService {
    BranchMenuItemOverride override=branchOverrides.get(item.getId());
    boolean available=override==null||override.getAvailable()==null?item.isAvailable():override.getAvailable();
    if(!available)throw new ApiException(HttpStatus.CONFLICT,"One or more menu items are no longer available at this branch.");
-   BigDecimal unitPrice=override!=null&&override.getPrice()!=null?override.getPrice():item.getPrice();
+   BigDecimal branchPrice=override!=null&&override.getPrice()!=null?override.getPrice():item.getPrice();
+   BigDecimal unitPrice=branchPrice.multiply(BigDecimal.ONE.subtract(
+     item.getDiscountPercent().divide(new BigDecimal("100"),4,java.math.RoundingMode.HALF_UP)))
+     .setScale(2,java.math.RoundingMode.HALF_UP);
    BigDecimal line=unitPrice.multiply(BigDecimal.valueOf(requested.quantity())).setScale(2,java.math.RoundingMode.HALF_UP);
    subtotal=subtotal.add(line);
    DiningOrderItem row=new DiningOrderItem();row.setId(UUID.randomUUID());row.setOrderId(order.getId());row.setMenuItemId(item.getId());
