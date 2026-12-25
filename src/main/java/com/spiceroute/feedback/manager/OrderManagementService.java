@@ -44,6 +44,13 @@ public class OrderManagementService {
   DiningBill bill=bills.findByOrderId(order.getId()).orElseThrow();
   String table=tables.findByIdAndRestaurantId(order.getTableId(),order.getRestaurantId()).map(DiningTable::getLabel).orElse("Table");
   boolean sessionOpen=sessions.findById(order.getDiningSessionId()).map(s->s.getStatus()==DiningSessionStatus.OPEN).orElse(false);
-  return new ManagedOrderResponse(order.getId(),order.getOrderNumber(),order.getStatus().name(),table,order.getCreatedAt(),rows,bill.getBillNumber(),bill.getStatus().name(),bill.getTotalBdt(),order.getDiningSessionId(),sessionOpen);
+  Instant preparationStartedAt = order.getPreparationStartedAt();
+  Instant estimatedReadyAt = order.isPreparationTimerEnabled() && preparationStartedAt != null
+          ? preparationStartedAt.plusSeconds(order.getPreparationMinutes() * 60L)
+          : null;
+  return new ManagedOrderResponse(order.getId(),order.getOrderNumber(),order.getStatus().name(),table,
+          order.getCreatedAt(),rows,bill.getBillNumber(),bill.getStatus().name(),bill.getTotalBdt(),
+          order.getDiningSessionId(),sessionOpen,order.isPreparationTimerEnabled(),
+          order.getPreparationMinutes(),preparationStartedAt,estimatedReadyAt);
  }
 }
