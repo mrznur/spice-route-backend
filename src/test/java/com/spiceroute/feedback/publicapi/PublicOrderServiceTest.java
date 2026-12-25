@@ -1,0 +1,147 @@
+package com.spiceroute.feedback.publicapi;
+
+import com.spiceroute.feedback.common.ApiException;
+import com.spiceroute.feedback.dining.*;
+import com.spiceroute.feedback.domain.*;
+import com.spiceroute.feedback.menu.BranchMenuItemOverrideRepository;
+import com.spiceroute.feedback.menu.MenuCategoryRepository;
+import com.spiceroute.feedback.menu.MenuItemRepository;
+import com.spiceroute.feedback.branch.BranchRepository;
+import com.spiceroute.feedback.payment.SslCommerzClient;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+class PublicOrderServiceTest {
+    private static final String TOKEN = "public-session-token";
+    private final DiningSessionRepository sessions = mock(DiningSessionRepository.class);
+    private final DiningOrderRepository orders = mock(DiningOrderRepository.class);
+    private final DiningOrderItemRepository orderItems = mock(DiningOrderItemRepository.class);
+    private final DiningBillRepository bills = mock(DiningBillRepository.class);
+    private final OrderPaymentRepository payments = mock(OrderPaymentRepository.class);
+    private final MenuItemRepository menuItems = mock(MenuItemRepository.class);
+    private final MenuCategoryRepository menuCategories = mock(MenuCategoryRepository.class);
+    private final BranchMenuItemOverrideRepository menuOverrides = mock(BranchMenuItemOverrideRepository.class);
+    private final BranchRepository branches = mock(BranchRepository.class);
+    private final SslCommerzClient gateway = mock(SslCommerzClient.class);
+
+    private final UUID restaurantId = UUID.randomUUID();
+    private final UUID branchId = UUID.randomUUID();
+    private final UUID sessionId = UUID.randomUUID();
+    private final UUID categoryId = UUID.randomUUID();
+    private final UUID itemId = UUID.randomUUID();
+    private PublicOrderService service;
+    private Branch branch;
+    private MenuItem item;
+
+    @BeforeEach
+    void setUp() {
+        service = new PublicOrderService(sessions, orders, orderItems, bills, payments,
+                menuItems, menuCategories, menuOverrides, branches, gateway,
+                "https://api.spiceroute.test", "https://spiceroute.test");
+
+        DiningSession session = new DiningSession();
+        session.setId(sessionId);
+        session.setRestaurantId(restaurantId);
+        session.setBranchId(branchId);
+        session.setTableId(UUID.randomUUID());
+        session.setPublicToken(TOKEN);
+        session.setStatus(DiningSessionStatus.OPEN);
+        when(sessions.findByPublicTokenAndStatus(TOKEN, DiningSessionStatus.OPEN.name()))
+                .thenReturn(Optional.of(session));
+        when(orders.findByDiningSessionId(sessionId)).thenReturn(Optional.empty());
+
+        branch = new Branch();
+        ReflectionTestUtils.setField(branch, "id", branchId);
+        branch.setRestaurantId(restaurantId);
+        branch.setActive(true);
+        when(branches.findById(branchId)).thenReturn(Optional.of(branch));
+
+        MenuCategory category = new MenuCategory();
+        ReflectionTestUtils.setField(category, "id", categoryId);
+        category.setRestaurantId(restaurantId);
+        category.setActive(true);
+        when(menuCategories.findByIdAndRestaurantId(categoryId, restaurantId))
+                .thenReturn(Optional.of(category));
+
+        item = new MenuItem();
+        ReflectionTestUtils.setField(item, "id", itemId);
+        item.setRestaurantId(restaurantId);
+        item.setCategoryId(categoryId);
+        item.setName("Chicken Biryani");
+        item.setPrice(new BigDecimal("320.00"));
+        item.setActive(true);
+        item.setAvailable(true);
+        when(menuItems.findByIdAndRestaurantId(itemId, restaurantId))
+                .thenReturn(Optional.of(item));
+        when(menuOverrides.findByBranchIdAndMenuItemIdIn(eq(branchId), anyCollection()))
+                .thenReturn(List.of());
+    }
+
+    private PlaceOrderRequest request() {
+        return new PlaceOrderRequest(
+                List.of(new PlaceOrderRequest.Item(itemId, 2, "Less spicy")), null);
+    }
+
+    @Test
+    void snapshotsBranchOverridePriceAndUsesBranchAvailability() {
+        item.setAvailable(false);
+        BranchMenuItemOverride override = new BranchMenuItemOverride();
+        override.setBranchId(branchId);
+        override.setMenuItemId(itemId);
+        override.setPrice(new BigDecimal("345.50"));
+        override.setAvailable(true);
+        when(menuOverrides.findByBranchIdAndMenuItemIdIn(eq(branchId), anyCollection()))
+                .thenReturn(List.of(override));
+
+        OrderResponse response = service.placeOrder(TOKEN, request());
+
+        assertEquals(new BigDecimal("691.00"), response.bill().total());
+        assertEquals(new BigDecimal("345.50"), response.items().get(0).unitPrice());
+        assertEquals(new BigDecimal("691.00"), response.items().get(0).lineTotal());
+        assertEquals(new BigDecimal("320.00"), item.getPrice());
+
+        var orderCaptor = org.mockito.ArgumentCaptor.forClass(DiningOrder.class);
+        verify(orders).save(orderCaptor.capture());
+        assertEquals(new BigDecimal("691.00"), orderCaptor.getValue().getSubtotalBdt());
+
+        var rowsCaptor = org.mockito.ArgumentCaptor.forClass(Iterable.class);
+        verify(orderItems).saveAll(rowsCaptor.capture());
+        DiningOrderItem saved = (DiningOrderItem) rowsCaptor.getValue().iterator().next();
+        assertEquals(new BigDecimal("345.50"), saved.getUnitPriceBdt());
+        assertEquals("Chicken Biryani", saved.getItemName());
+    }
+
+    @Test
+    void rejectsItemUnavailableAtThisBranch() {
+        BranchMenuItemOverride override = new BranchMenuItemOverride();
+        override.setBranchId(branchId);
+        override.setMenuItemId(itemId);
+        override.setAvailable(false);
+        when(menuOverrides.findByBranchIdAndMenuItemIdIn(eq(branchId), anyCollection()))
+                .thenReturn(List.of(override));
+
+        assertThrows(ApiException.class, () -> service.placeOrder(TOKEN, request()));
+
+        verify(orders, never()).save(any(DiningOrder.class));
+        verify(orderItems, never()).saveAll(anyIterable());
+        verify(bills, never()).save(any(DiningBill.class));
+    }
+
+    @Test
+    void fallsBackToSharedCatalogPriceWhenBranchHasNoPriceOverride() {
+        OrderResponse response = service.placeOrder(TOKEN, request());
+
+        assertEquals(new BigDecimal("320.00"), response.items().get(0).unitPrice());
+        assertEquals(new BigDecimal("640.00"), response.bill().total());
+    }
+}

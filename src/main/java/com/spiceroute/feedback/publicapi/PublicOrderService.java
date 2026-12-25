@@ -4,6 +4,8 @@ import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.dining.*;
 import com.spiceroute.feedback.domain.*;
 import com.spiceroute.feedback.menu.MenuItemRepository;
+import com.spiceroute.feedback.menu.MenuCategoryRepository;
+import com.spiceroute.feedback.menu.BranchMenuItemOverrideRepository;
 import com.spiceroute.feedback.branch.BranchRepository;
 import com.spiceroute.feedback.publicapi.*;
 import com.spiceroute.feedback.payment.SslCommerzClient;
@@ -25,15 +27,21 @@ public class PublicOrderService {
  private final DiningBillRepository bills;
  private final OrderPaymentRepository payments;
  private final MenuItemRepository menuItems;
+ private final MenuCategoryRepository menuCategories;
+ private final BranchMenuItemOverrideRepository menuOverrides;
  private final BranchRepository branches;
  private final SslCommerzClient gateway;
  private final String publicBaseUrl;
  private final String frontendBaseUrl;
  public PublicOrderService(DiningSessionRepository sessions,DiningOrderRepository orders,DiningOrderItemRepository orderItems,
-   DiningBillRepository bills,OrderPaymentRepository payments,MenuItemRepository menuItems,BranchRepository branches,SslCommerzClient gateway,
+   DiningBillRepository bills,OrderPaymentRepository payments,MenuItemRepository menuItems,
+   MenuCategoryRepository menuCategories,BranchMenuItemOverrideRepository menuOverrides,
+   BranchRepository branches,SslCommerzClient gateway,
    @org.springframework.beans.factory.annotation.Value("${app.public-base-url}") String publicBaseUrl,
    @org.springframework.beans.factory.annotation.Value("${app.frontend-base-url:http://localhost:3000}") String frontendBaseUrl){
-  this.sessions=sessions;this.orders=orders;this.orderItems=orderItems;this.bills=bills;this.payments=payments;this.menuItems=menuItems;this.branches=branches;this.gateway=gateway;
+  this.sessions=sessions;this.orders=orders;this.orderItems=orderItems;this.bills=bills;this.payments=payments;
+  this.menuItems=menuItems;this.menuCategories=menuCategories;this.menuOverrides=menuOverrides;
+  this.branches=branches;this.gateway=gateway;
   this.publicBaseUrl=publicBaseUrl.replaceAll("/+$","");this.frontendBaseUrl=frontendBaseUrl.replaceAll("/+$","");
  }
 
@@ -46,15 +54,26 @@ public class PublicOrderService {
   order.setTableId(session.getTableId());order.setDiningSessionId(session.getId());order.setOrderNumber("SR-"+UUID.randomUUID().toString().substring(0,8).toUpperCase(Locale.ROOT));
   order.setStatus(OrderStatus.RECEIVED);order.setCustomerNote(blank(request.customerNote()));
   order.setPreparationTimerEnabled(branch.isOrderTimerEnabled());order.setCustomerTimerVisible(branch.isOrderTimerEnabled()&&branch.isOrderTimerCustomerVisible());order.setPreparationMinutes(branch.getDefaultPreparationMinutes());
+  List<UUID> requestedItemIds=request.items().stream().map(PlaceOrderRequest.Item::menuItemId).distinct().toList();
+  Map<UUID,BranchMenuItemOverride> branchOverrides=menuOverrides
+    .findByBranchIdAndMenuItemIdIn(branch.getId(),requestedItemIds).stream()
+    .collect(Collectors.toMap(BranchMenuItemOverride::getMenuItemId,java.util.function.Function.identity()));
   BigDecimal subtotal=BigDecimal.ZERO;List<DiningOrderItem> savedItems=new ArrayList<>();
   for(PlaceOrderRequest.Item requested:request.items()){
    MenuItem item=menuItems.findByIdAndRestaurantId(requested.menuItemId(),session.getRestaurantId())
-     .filter(MenuItem::isActive).filter(MenuItem::isAvailable)
+     .filter(MenuItem::isActive)
      .orElseThrow(()->new ApiException(HttpStatus.CONFLICT,"One or more menu items are no longer available."));
-   BigDecimal line=item.getPrice().multiply(BigDecimal.valueOf(requested.quantity())).setScale(2,java.math.RoundingMode.HALF_UP);
+   menuCategories.findByIdAndRestaurantId(item.getCategoryId(),session.getRestaurantId())
+     .filter(MenuCategory::isActive)
+     .orElseThrow(()->new ApiException(HttpStatus.CONFLICT,"One or more menu items are no longer available."));
+   BranchMenuItemOverride override=branchOverrides.get(item.getId());
+   boolean available=override==null||override.getAvailable()==null?item.isAvailable():override.getAvailable();
+   if(!available)throw new ApiException(HttpStatus.CONFLICT,"One or more menu items are no longer available at this branch.");
+   BigDecimal unitPrice=override!=null&&override.getPrice()!=null?override.getPrice():item.getPrice();
+   BigDecimal line=unitPrice.multiply(BigDecimal.valueOf(requested.quantity())).setScale(2,java.math.RoundingMode.HALF_UP);
    subtotal=subtotal.add(line);
    DiningOrderItem row=new DiningOrderItem();row.setId(UUID.randomUUID());row.setOrderId(order.getId());row.setMenuItemId(item.getId());
-   row.setItemName(item.getName());row.setUnitPriceBdt(item.getPrice());row.setQuantity(requested.quantity());row.setLineTotalBdt(line);
+   row.setItemName(item.getName());row.setUnitPriceBdt(unitPrice);row.setQuantity(requested.quantity());row.setLineTotalBdt(line);
    row.setSpecialInstructions(blank(requested.specialInstructions()));savedItems.add(row);
   }
   order.setSubtotalBdt(subtotal);order.setTotalBdt(subtotal);orders.save(order);orderItems.saveAll(savedItems);
