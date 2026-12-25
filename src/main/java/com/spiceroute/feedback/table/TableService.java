@@ -6,6 +6,11 @@ import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.domain.Branch;
 import com.spiceroute.feedback.domain.DiningTable;
 import com.spiceroute.feedback.domain.Role;
+import com.spiceroute.feedback.domain.DiningSession;
+import com.spiceroute.feedback.domain.DiningSessionStatus;
+import com.spiceroute.feedback.domain.DiningOrder;
+import com.spiceroute.feedback.dining.DiningSessionRepository;
+import com.spiceroute.feedback.dining.DiningOrderRepository;
 import com.spiceroute.feedback.table.DiningTableRepository;
 import com.spiceroute.feedback.security.AuthPrincipal;
 import com.spiceroute.feedback.security.CurrentUser;
@@ -19,6 +24,8 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -35,26 +42,53 @@ public class TableService {
     private final DiningTableRepository tables;
     private final BranchService branchService;
     private final SubscriptionLimitService subscriptionLimits;
+    private final DiningSessionRepository sessions;
+    private final DiningOrderRepository orders;
 
     public TableService(
             DiningTableRepository tables,
             BranchService branchService,
-            SubscriptionLimitService subscriptionLimits
+            SubscriptionLimitService subscriptionLimits,
+            DiningSessionRepository sessions,
+            DiningOrderRepository orders
     ) {
         this.tables = tables;
         this.branchService = branchService;
         this.subscriptionLimits = subscriptionLimits;
+        this.sessions = sessions;
+        this.orders = orders;
     }
 
     @Transactional(readOnly = true)
     public List<TableResponse> list(UUID branchId) {
         Branch branch = branchService.requireAccessible(branchId);
 
-        return tables.findByBranchIdAndRestaurantId(
-                        branch.getId(), branch.getRestaurantId())
-                .stream()
+        List<DiningTable> branchTables = tables.findByBranchIdAndRestaurantId(
+                branch.getId(), branch.getRestaurantId());
+        List<DiningSession> openSessions = sessions.findByBranchIdAndStatus(
+                branch.getId(), DiningSessionStatus.OPEN);
+        Map<UUID, DiningSession> sessionByTable = openSessions.stream()
+                .collect(Collectors.toMap(DiningSession::getTableId, Function.identity()));
+        Map<UUID, DiningOrder> orderBySession = openSessions.isEmpty()
+                ? Map.of()
+                : orders.findByDiningSessionIdIn(openSessions.stream()
+                        .map(DiningSession::getId).toList()).stream()
+                        .collect(Collectors.toMap(DiningOrder::getDiningSessionId, Function.identity()));
+
+        return branchTables.stream()
                 .sorted(ORDER)
-                .map(TableResponse::from)
+                .map(table -> {
+                    DiningSession session = sessionByTable.get(table.getId());
+                    DiningOrder order = session == null ? null : orderBySession.get(session.getId());
+                    return new TableResponse(
+                            table.getId(), table.getBranchId(), table.getLabel(), table.getQrToken(),
+                            table.isActive(), table.getCreatedAt(),
+                            session == null ? null : session.getId(),
+                            session == null ? null : session.getOpenedAt(),
+                            order == null ? null : order.getStatus().name(),
+                            order == null ? null : order.getOrderNumber()
+                    );
+                })
                 .toList();
     }
 
