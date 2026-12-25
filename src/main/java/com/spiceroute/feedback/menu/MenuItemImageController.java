@@ -29,7 +29,7 @@ public class MenuItemImageController {
     }
 
     @DeleteMapping("/api/menu/items/{id}/image")
-    @PreAuthorize("hasRole('OWNER')")
+    @PreAuthorize("hasAnyRole('OWNER','MANAGER')")
     public ResponseEntity<Void> remove(@PathVariable UUID id) {
         service.remove(id);
         return ResponseEntity.noContent().build();
