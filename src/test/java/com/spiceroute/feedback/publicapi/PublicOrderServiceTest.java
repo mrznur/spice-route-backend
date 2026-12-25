@@ -49,13 +49,12 @@ class PublicOrderServiceTest {
                 menuItems, menuCategories, menuOverrides, branches, gateway,
                 "https://api.spiceroute.test", "https://spiceroute.test");
 
-        DiningSession session = new DiningSession();
-        session.setId(sessionId);
-        session.setRestaurantId(restaurantId);
-        session.setBranchId(branchId);
-        session.setTableId(UUID.randomUUID());
-        session.setPublicToken(TOKEN);
-        session.setStatus(DiningSessionStatus.OPEN);
+        DiningSession session = mock(DiningSession.class);
+        UUID tableId = UUID.randomUUID();
+        when(session.getId()).thenReturn(sessionId);
+        when(session.getRestaurantId()).thenReturn(restaurantId);
+        when(session.getBranchId()).thenReturn(branchId);
+        when(session.getTableId()).thenReturn(tableId);
         when(sessions.findByPublicTokenAndStatus(TOKEN, DiningSessionStatus.OPEN.name()))
                 .thenReturn(Optional.of(session));
         when(orders.findByDiningSessionId(sessionId)).thenReturn(Optional.empty());
