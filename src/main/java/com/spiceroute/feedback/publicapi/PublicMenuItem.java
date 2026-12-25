@@ -9,7 +9,8 @@ public record PublicMenuItem(UUID id, String name, String description, BigDecima
     public static PublicMenuItem from(MenuItem item, BranchMenuItemOverride override) {
         BigDecimal effectivePrice = override != null && override.getPrice() != null
                 ? override.getPrice() : item.getPrice();
+        String imageUrl = item.hasImage() ? "/api/public/menu-items/" + item.getId() + "/image" : null;
         return new PublicMenuItem(item.getId(), item.getName(), item.getDescription(),
-                effectivePrice, item.getImageUrl());
+                effectivePrice, imageUrl);
     }
 }

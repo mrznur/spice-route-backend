@@ -11,8 +11,9 @@ public record MenuItemResponse(
         Instant createdAt, Instant updatedAt
 ) {
     public static MenuItemResponse from(MenuItem item) {
+        String imageUrl = item.hasImage() ? "/api/public/menu-items/" + item.getId() + "/image" : null;
         return new MenuItemResponse(item.getId(), item.getCategoryId(), item.getName(),
-                item.getDescription(), item.getPrice(), item.getImageUrl(), item.isActive(),
+                item.getDescription(), item.getPrice(), imageUrl, item.isActive(),
                 item.isAvailable(), item.getSortOrder(), item.getCreatedAt(), item.getUpdatedAt());
     }
 }

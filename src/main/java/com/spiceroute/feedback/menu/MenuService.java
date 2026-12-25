@@ -3,8 +3,6 @@ package com.spiceroute.feedback.menu;
 import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.domain.MenuCategory;
 import com.spiceroute.feedback.domain.MenuItem;
-import com.spiceroute.feedback.menu.MenuCategoryRepository;
-import com.spiceroute.feedback.menu.MenuItemRepository;
 import com.spiceroute.feedback.security.CurrentUser;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -89,12 +87,15 @@ public class MenuService {
         if (!category.isActive()) {
             throw new ApiException(HttpStatus.CONFLICT, "Cannot assign an item to an inactive category");
         }
+        if (request.imageUrl() != null && !request.imageUrl().isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST,
+                    "External image URLs are not supported. Upload the image file instead.");
+        }
         item.setCategoryId(category.getId());
         item.setName(request.name().trim());
         item.setDescription(request.description() == null ? null : request.description().trim());
         item.setPrice(request.price());
-        item.setImageUrl(request.imageUrl() == null || request.imageUrl().isBlank()
-                ? null : request.imageUrl().trim());
+        item.setImageUrl(null);
         if (request.active() != null) item.setActive(request.active());
         if (request.available() != null) item.setAvailable(request.available());
         if (request.sortOrder() != null) item.setSortOrder(request.sortOrder());

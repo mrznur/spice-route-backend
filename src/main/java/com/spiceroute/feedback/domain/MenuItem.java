@@ -22,6 +22,14 @@ public class MenuItem {
     private BigDecimal price;
     @Column(name = "image_url", length = 2048)
     private String imageUrl;
+    @Column(name = "image_data", columnDefinition = "BYTEA")
+    private byte[] imageData;
+    @Column(name = "image_mime_type", length = 100)
+    private String imageMimeType;
+    @Column(name = "image_filename", length = 255)
+    private String imageFilename;
+    @Column(name = "image_size")
+    private Long imageSize;
     @Column(name = "is_active", nullable = false)
     private boolean active = true;
     @Column(name = "is_available", nullable = false)
@@ -53,6 +61,15 @@ public class MenuItem {
     public void setPrice(BigDecimal v) { price = v; }
     public String getImageUrl() { return imageUrl; }
     public void setImageUrl(String v) { imageUrl = v; }
+    public byte[] getImageData() { return imageData; }
+    public void setImageData(byte[] v) { imageData = v; }
+    public String getImageMimeType() { return imageMimeType; }
+    public void setImageMimeType(String v) { imageMimeType = v; }
+    public String getImageFilename() { return imageFilename; }
+    public void setImageFilename(String v) { imageFilename = v; }
+    public Long getImageSize() { return imageSize; }
+    public void setImageSize(Long v) { imageSize = v; }
+    public boolean hasImage() { return imageData != null && imageData.length > 0; }
     public boolean isActive() { return active; }
     public void setActive(boolean v) { active = v; }
     public boolean isAvailable() { return available; }
