@@ -2,6 +2,7 @@ package com.spiceroute.feedback.publicapi;
 
 import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.domain.*;
+import com.spiceroute.feedback.menu.BranchMenuItemOverrideRepository;
 import com.spiceroute.feedback.menu.MenuCategoryRepository;
 import com.spiceroute.feedback.menu.MenuItemRepository;
 import com.spiceroute.feedback.branch.BranchRepository;
@@ -25,6 +26,7 @@ class PublicMenuServiceTest {
     private final RestaurantRepository restaurants = mock(RestaurantRepository.class);
     private final MenuCategoryRepository categories = mock(MenuCategoryRepository.class);
     private final MenuItemRepository items = mock(MenuItemRepository.class);
+    private final BranchMenuItemOverrideRepository overrides = mock(BranchMenuItemOverrideRepository.class);
 
     private final UUID restaurantId = UUID.randomUUID();
     private final UUID branchId = UUID.randomUUID();
@@ -35,7 +37,7 @@ class PublicMenuServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new PublicMenuService(tables, branches, restaurants, categories, items);
+        service = new PublicMenuService(tables, branches, restaurants, categories, items, overrides);
 
         DiningTable table = new DiningTable();
         ReflectionTestUtils.setField(table, "id", tableId);
@@ -62,27 +64,38 @@ class PublicMenuServiceTest {
         when(restaurants.findById(restaurantId)).thenReturn(Optional.of(restaurant));
     }
 
-    @Test
-    void returnsOnlyActiveCategoriesAndAvailableActiveItemsForQrRestaurant() {
+    private MenuCategory category() {
         MenuCategory category = new MenuCategory();
         ReflectionTestUtils.setField(category, "id", categoryId);
         category.setRestaurantId(restaurantId);
         category.setName("Main Course");
         category.setActive(true);
+        return category;
+    }
 
-        MenuItem available = new MenuItem();
-        ReflectionTestUtils.setField(available, "id", UUID.randomUUID());
-        available.setRestaurantId(restaurantId);
-        available.setCategoryId(categoryId);
-        available.setName("Chicken Biryani");
-        available.setPrice(new BigDecimal("320.00"));
-        available.setActive(true);
-        available.setAvailable(true);
+    private MenuItem menuItem(String name, BigDecimal price, boolean available) {
+        MenuItem item = new MenuItem();
+        ReflectionTestUtils.setField(item, "id", UUID.randomUUID());
+        item.setRestaurantId(restaurantId);
+        item.setCategoryId(categoryId);
+        item.setName(name);
+        item.setPrice(price);
+        item.setActive(true);
+        item.setAvailable(available);
+        return item;
+    }
+
+    @Test
+    void returnsOnlyActiveCategoriesAndAvailableActiveItemsForQrBranch() {
+        MenuItem available = menuItem("Chicken Biryani", new BigDecimal("320.00"), true);
+        MenuItem unavailable = menuItem("Beef Tehari", new BigDecimal("350.00"), false);
 
         when(categories.findByRestaurantIdAndActiveTrueOrderBySortOrderAscNameAsc(restaurantId))
-                .thenReturn(List.of(category));
-        when(items.findByRestaurantIdAndCategoryIdAndActiveTrueAndAvailableTrueOrderBySortOrderAscNameAsc(
-                restaurantId, categoryId)).thenReturn(List.of(available));
+                .thenReturn(List.of(category()));
+        when(items.findByRestaurantIdAndCategoryIdAndActiveTrueOrderBySortOrderAscNameAsc(
+                restaurantId, categoryId)).thenReturn(List.of(available, unavailable));
+        when(overrides.findByBranchIdAndMenuItemIdIn(eq(branchId), anyCollection()))
+                .thenReturn(List.of());
 
         PublicMenuResponse response = service.getMenu(qrToken);
 
@@ -93,7 +106,50 @@ class PublicMenuServiceTest {
         assertEquals("Main Course", response.categories().get(0).name());
         assertEquals(1, response.categories().get(0).items().size());
         assertEquals("Chicken Biryani", response.categories().get(0).items().get(0).name());
-        verify(categories).findByRestaurantIdAndActiveTrueOrderBySortOrderAscNameAsc(restaurantId);
+        assertEquals(new BigDecimal("320.00"), response.categories().get(0).items().get(0).price());
+    }
+
+    @Test
+    void branchOverrideCanChangePriceAndAvailabilityWithoutChangingSharedCatalog() {
+        MenuItem item = menuItem("Chicken Biryani", new BigDecimal("320.00"), true);
+        BranchMenuItemOverride override = new BranchMenuItemOverride();
+        override.setBranchId(branchId);
+        override.setMenuItemId(item.getId());
+        override.setPrice(new BigDecimal("345.00"));
+        override.setAvailable(false);
+
+        when(categories.findByRestaurantIdAndActiveTrueOrderBySortOrderAscNameAsc(restaurantId))
+                .thenReturn(List.of(category()));
+        when(items.findByRestaurantIdAndCategoryIdAndActiveTrueOrderBySortOrderAscNameAsc(
+                restaurantId, categoryId)).thenReturn(List.of(item));
+        when(overrides.findByBranchIdAndMenuItemIdIn(eq(branchId), anyCollection()))
+                .thenReturn(List.of(override));
+
+        PublicMenuResponse response = service.getMenu(qrToken);
+
+        assertTrue(response.categories().get(0).items().isEmpty());
+        assertEquals(new BigDecimal("320.00"), item.getPrice());
+    }
+
+    @Test
+    void branchOverrideCanSetBranchPriceAndKeepItemAvailable() {
+        MenuItem item = menuItem("Chicken Biryani", new BigDecimal("320.00"), true);
+        BranchMenuItemOverride override = new BranchMenuItemOverride();
+        override.setBranchId(branchId);
+        override.setMenuItemId(item.getId());
+        override.setPrice(new BigDecimal("345.00"));
+
+        when(categories.findByRestaurantIdAndActiveTrueOrderBySortOrderAscNameAsc(restaurantId))
+                .thenReturn(List.of(category()));
+        when(items.findByRestaurantIdAndCategoryIdAndActiveTrueOrderBySortOrderAscNameAsc(
+                restaurantId, categoryId)).thenReturn(List.of(item));
+        when(overrides.findByBranchIdAndMenuItemIdIn(eq(branchId), anyCollection()))
+                .thenReturn(List.of(override));
+
+        PublicMenuResponse response = service.getMenu(qrToken);
+
+        assertEquals(new BigDecimal("345.00"), response.categories().get(0).items().get(0).price());
+        assertEquals(new BigDecimal("320.00"), item.getPrice());
     }
 
     @Test
@@ -103,6 +159,6 @@ class PublicMenuServiceTest {
         ApiException exception = assertThrows(ApiException.class, () -> service.getMenu(qrToken));
 
         assertEquals(404, exception.getStatus().value());
-        verifyNoInteractions(categories, items);
+        verifyNoInteractions(categories, items, overrides);
     }
 }

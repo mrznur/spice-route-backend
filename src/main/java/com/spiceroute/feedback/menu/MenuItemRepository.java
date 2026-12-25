@@ -12,5 +12,7 @@ public interface MenuItemRepository extends JpaRepository<MenuItem, UUID> {
     List<MenuItem> findByRestaurantIdAndCategoryIdOrderBySortOrderAscNameAsc(UUID restaurantId, UUID categoryId);
     List<MenuItem> findByRestaurantIdAndCategoryIdAndActiveTrueAndAvailableTrueOrderBySortOrderAscNameAsc(
             UUID restaurantId, UUID categoryId);
+    List<MenuItem> findByRestaurantIdAndCategoryIdAndActiveTrueOrderBySortOrderAscNameAsc(
+            UUID restaurantId, UUID categoryId);
     Optional<MenuItem> findByIdAndRestaurantId(UUID id, UUID restaurantId);
 }
