@@ -4,6 +4,11 @@ import com.spiceroute.feedback.branch.BranchService;
 import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.domain.Branch;
 import com.spiceroute.feedback.domain.DiningTable;
+import com.spiceroute.feedback.domain.DiningSession;
+import com.spiceroute.feedback.domain.DiningSessionStatus;
+import com.spiceroute.feedback.domain.DiningOrder;
+import com.spiceroute.feedback.dining.DiningSessionRepository;
+import com.spiceroute.feedback.dining.DiningOrderRepository;
 import com.spiceroute.feedback.domain.Role;
 import com.spiceroute.feedback.table.DiningTableRepository;
 import com.spiceroute.feedback.security.AuthPrincipal;
@@ -41,6 +46,12 @@ class TableServiceTest {
 
     @Mock
     private SubscriptionLimitService subscriptionLimits;
+
+    @Mock
+    private DiningSessionRepository sessions;
+
+    @Mock
+    private DiningOrderRepository orders;
 
     @InjectMocks
     private TableService service;
@@ -101,6 +112,32 @@ class TableServiceTest {
         table.setQrToken("test-token-" + label.replace(" ", "-"));
         table.setActive(active);
         return table;
+    }
+
+    @Test
+    void listIncludesOpenSessionAndCurrentOrderState() {
+        DiningTable table = diningTable("Table 1", true);
+        DiningSession session = mock(DiningSession.class);
+        DiningOrder order = mock(DiningOrder.class);
+        UUID sessionId = UUID.randomUUID();
+        java.time.Instant openedAt = java.time.Instant.now();
+
+        when(tables.findByBranchIdAndRestaurantId(branchId, restaurantId)).thenReturn(List.of(table));
+        when(sessions.findByBranchIdAndStatus(branchId, DiningSessionStatus.OPEN)).thenReturn(List.of(session));
+        when(session.getId()).thenReturn(sessionId);
+        when(session.getTableId()).thenReturn(tableId);
+        when(session.getOpenedAt()).thenReturn(openedAt);
+        when(orders.findByDiningSessionIdIn(List.of(sessionId))).thenReturn(List.of(order));
+        when(order.getDiningSessionId()).thenReturn(sessionId);
+        when(order.getStatus()).thenReturn(com.spiceroute.feedback.domain.OrderStatus.PREPARING);
+        when(order.getOrderNumber()).thenReturn("SR-1001");
+
+        TableResponse response = service.list(branchId).get(0);
+
+        assertEquals(sessionId, response.activeSessionId());
+        assertEquals(openedAt, response.sessionOpenedAt());
+        assertEquals("PREPARING", response.orderStatus());
+        assertEquals("SR-1001", response.orderNumber());
     }
 
     @Test
