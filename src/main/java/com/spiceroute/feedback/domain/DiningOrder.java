@@ -12,7 +12,7 @@ public class DiningOrder {
     @Column(name="restaurant_id", nullable=false, updatable=false) private UUID restaurantId;
     @Column(name="branch_id", nullable=false, updatable=false) private UUID branchId;
     @Column(name="table_id", nullable=false, updatable=false) private UUID tableId;
-    @Column(name="dining_session_id", nullable=false, updatable=false, unique=true) private UUID diningSessionId;
+    @Column(name="dining_session_id", nullable=false, updatable=false) private UUID diningSessionId;
     @Column(name="order_number", nullable=false, unique=true, length=32) private String orderNumber;
     @Enumerated(EnumType.STRING) @Column(nullable=false, length=20) private OrderStatus status;
     @Column(name="customer_note", length=500) private String customerNote;
