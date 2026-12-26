@@ -15,7 +15,7 @@ import java.util.UUID;
 public class OrderManagementService {
  private final BranchService branches; private final DiningOrderRepository orders;
  private final DiningOrderItemRepository items; private final DiningBillRepository bills;
- private final DiningTableRepository tables; private final DiningSessionRepository sessions;
+ private final DiningTableRepository tables; private final DiningSessionRepository sessions; private final OrderPaymentRepository payments;
  public OrderManagementService(BranchService branches,DiningOrderRepository orders,DiningOrderItemRepository items,
    DiningBillRepository bills,DiningTableRepository tables,DiningSessionRepository sessions){
   this.branches=branches;this.orders=orders;this.items=items;this.bills=bills;this.tables=tables;this.sessions=sessions;
@@ -37,6 +37,17 @@ public class OrderManagementService {
    case COMPLETED,CANCELLED -> false;
   };
   if(!allowed)throw new ApiException(HttpStatus.CONFLICT,"This order status transition is not allowed.");
+  if(next==OrderStatus.CANCELLED){
+   DiningBill bill=bills.findByDiningSessionId(order.getDiningSessionId()).orElseThrow();
+   if(bill.getStatus()!=BillStatus.UNPAID
+      ||payments.findFirstByBillIdAndStatusOrderByCreatedAtDesc(bill.getId(),OrderPaymentStatus.PENDING).isPresent()
+      ||payments.findFirstByBillIdAndStatusOrderByCreatedAtDesc(bill.getId(),OrderPaymentStatus.REVIEW_REQUIRED).isPresent()){
+    throw new ApiException(HttpStatus.CONFLICT,"This order cannot be cancelled after payment has started.");
+   }
+   bill.setSubtotalBdt(bill.getSubtotalBdt().subtract(order.getSubtotalBdt()).max(java.math.BigDecimal.ZERO));
+   bill.setTotalBdt(bill.getTotalBdt().subtract(order.getTotalBdt()).max(java.math.BigDecimal.ZERO));
+   bills.save(bill);
+  }
   if(next==OrderStatus.PREPARING&&order.isPreparationTimerEnabled())order.setPreparationStartedAt(java.time.Instant.now());
   order.setStatus(next);orders.save(order);return toResponse(order);
  }
