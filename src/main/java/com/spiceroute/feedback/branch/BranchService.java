@@ -71,6 +71,10 @@ public class BranchService {
             result = branches.findByRestaurantIdOrderByNameAsc(restaurantId);
         }
 
+        if (me.role() == Role.WAITER || me.role() == Role.KITCHEN_STAFF) {
+            result = result.stream().filter(Branch::isActive).toList();
+        }
+
         return result.stream().map(BranchResponse::from).toList();
     }
 
