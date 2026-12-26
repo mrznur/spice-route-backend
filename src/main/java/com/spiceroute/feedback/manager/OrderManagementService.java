@@ -41,7 +41,8 @@ public class OrderManagementService {
    DiningBill bill=bills.findByDiningSessionId(order.getDiningSessionId()).orElseThrow();
    if(bill.getStatus()!=BillStatus.UNPAID
       ||payments.findFirstByBillIdAndStatusOrderByCreatedAtDesc(bill.getId(),OrderPaymentStatus.PENDING).isPresent()
-      ||payments.findFirstByBillIdAndStatusOrderByCreatedAtDesc(bill.getId(),OrderPaymentStatus.REVIEW_REQUIRED).isPresent()){
+      ||payments.findFirstByBillIdAndStatusOrderByCreatedAtDesc(bill.getId(),OrderPaymentStatus.REVIEW_REQUIRED).isPresent()
+      ||payments.findFirstByBillIdAndStatusOrderByCreatedAtDesc(bill.getId(),OrderPaymentStatus.VALID).isPresent()){
     throw new ApiException(HttpStatus.CONFLICT,"This order cannot be cancelled after payment has started.");
    }
    bill.setSubtotalBdt(bill.getSubtotalBdt().subtract(order.getSubtotalBdt()).max(java.math.BigDecimal.ZERO));
