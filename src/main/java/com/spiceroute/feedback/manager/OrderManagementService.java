@@ -42,7 +42,7 @@ public class OrderManagementService {
  }
  private ManagedOrderResponse toResponse(DiningOrder order){
   var rows=items.findByOrderId(order.getId()).stream().map(i->new ManagedOrderResponse.Item(i.getItemName(),i.getQuantity(),i.getUnitPriceBdt(),i.getLineTotalBdt(),i.getSpecialInstructions())).toList();
-  DiningBill bill=bills.findByOrderId(order.getId()).orElseThrow();
+  DiningBill bill=bills.findByDiningSessionId(order.getDiningSessionId()).orElseThrow();
   String table=tables.findByIdAndRestaurantId(order.getTableId(),order.getRestaurantId()).map(DiningTable::getLabel).orElse("Table");
   boolean sessionOpen=sessions.findById(order.getDiningSessionId()).map(s->s.getStatus()==DiningSessionStatus.OPEN).orElse(false);
   Instant preparationStartedAt = order.getPreparationStartedAt();
