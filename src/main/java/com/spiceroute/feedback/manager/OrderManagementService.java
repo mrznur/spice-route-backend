@@ -50,7 +50,7 @@ public class OrderManagementService {
           ? preparationStartedAt.plusSeconds(order.getPreparationMinutes() * 60L)
           : null;
   return new ManagedOrderResponse(order.getId(),order.getOrderNumber(),order.getStatus().name(),table,
-          order.getCreatedAt(),rows,bill.getBillNumber(),bill.getStatus().name(),bill.getTotalBdt(),
+          order.getCreatedAt(),order.getCustomerNote(),rows,bill.getBillNumber(),bill.getStatus().name(),bill.getTotalBdt(),
           order.getDiningSessionId(),sessionOpen,order.isPreparationTimerEnabled(),
           order.getPreparationMinutes(),preparationStartedAt,estimatedReadyAt);
  }
