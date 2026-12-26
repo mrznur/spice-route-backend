@@ -87,7 +87,8 @@ public class PublicOrderService {
   }else{
    if(bill.getStatus()!=BillStatus.UNPAID
       ||payments.findFirstByBillIdAndStatusOrderByCreatedAtDesc(bill.getId(),OrderPaymentStatus.PENDING).isPresent()
-      ||payments.findFirstByBillIdAndStatusOrderByCreatedAtDesc(bill.getId(),OrderPaymentStatus.REVIEW_REQUIRED).isPresent()){
+      ||payments.findFirstByBillIdAndStatusOrderByCreatedAtDesc(bill.getId(),OrderPaymentStatus.REVIEW_REQUIRED).isPresent()
+      ||payments.findFirstByBillIdAndStatusOrderByCreatedAtDesc(bill.getId(),OrderPaymentStatus.VALID).isPresent()){
     throw new ApiException(HttpStatus.CONFLICT,"This session bill is already being paid or has been paid. No more items can be added.");
    }
    bill.setSubtotalBdt(bill.getSubtotalBdt().add(subtotal));
