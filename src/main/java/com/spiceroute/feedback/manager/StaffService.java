@@ -80,6 +80,7 @@ public class StaffService {
         Set<UUID> branchIds = validateBranches(restaurantId, request.branchIds());
         user.setName(request.name().trim());
         user.setRole(toRole(request.role()));
+        user.setPasswordHash(encoder.encode(request.password()));
         if (!user.getEmail().equalsIgnoreCase(request.email().trim())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Staff email cannot be changed");
         }
