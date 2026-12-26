@@ -12,3 +12,4 @@ ALTER TABLE bills
     ADD CONSTRAINT bills_dining_session_id_fkey
     FOREIGN KEY (dining_session_id) REFERENCES dining_sessions(id) ON DELETE RESTRICT;
 CREATE UNIQUE INDEX uq_bills_dining_session ON bills(dining_session_id);
+CREATE INDEX idx_orders_dining_session_created ON orders(dining_session_id, created_at);
