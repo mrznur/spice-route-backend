@@ -106,7 +106,7 @@ public class PublicOrderService {
   DiningOrder order=orders.findFirstByDiningSessionIdOrderByCreatedAtDesc(session.getId()).orElseThrow(()->new ApiException(HttpStatus.NOT_FOUND,"No order has been placed for this dining session."));
   DiningBill bill=bills.findByDiningSessionId(session.getId()).orElseThrow();
   OrderPayment payment=payments.findFirstByBillIdOrderByCreatedAtDesc(bill.getId()).orElse(null);
-  List<DiningOrderItem> allItems=orders.findAllByDiningSessionIdOrderByCreatedAtAsc(session.getId()).stream()
+  List<DiningOrderItem> allItems=orders.findAllByDiningSessionIdOrderByCreatedAtAsc(session.getId()).stream().filter(value->value.getStatus()!=OrderStatus.CANCELLED)
     .flatMap(value->orderItems.findByOrderId(value.getId()).stream()).toList();
   return response(order,allItems,bill,payment);
  }
