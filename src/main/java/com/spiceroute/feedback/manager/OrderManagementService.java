@@ -49,6 +49,11 @@ public class OrderManagementService {
    bills.save(bill);
   }
   if(next==OrderStatus.PREPARING&&order.isPreparationTimerEnabled())order.setPreparationStartedAt(java.time.Instant.now());
+  if(next==OrderStatus.PREPARING||next==OrderStatus.READY){
+   List<DiningOrderItem> orderItems=items.findByOrderId(order.getId());
+   orderItems.forEach(item->item.setPreparationStatus(next==OrderStatus.READY?"READY":"PREPARING"));
+   items.saveAll(orderItems);
+  }
   order.setStatus(next);orders.save(order);return toResponse(order);
  }
  private ManagedOrderResponse toResponse(DiningOrder order){
