@@ -26,6 +26,13 @@ public class ServiceOrderController {
         return service.updateKitchenStatus(branchId, orderId, request.status());
     }
 
+    @PatchMapping("/kitchen-orders/{orderId}/items/{itemId}/ready")
+    @PreAuthorize("hasRole('KITCHEN_STAFF')")
+    public KitchenTicketResponse itemReady(@PathVariable UUID branchId,
+            @PathVariable UUID orderId, @PathVariable UUID itemId) {
+        return service.markItemReady(branchId, orderId, itemId);
+    }
+
     @GetMapping("/waiter-orders")
     @PreAuthorize("hasRole('WAITER')")
     public List<WaiterOrderResponse> waiter(@PathVariable UUID branchId) {
