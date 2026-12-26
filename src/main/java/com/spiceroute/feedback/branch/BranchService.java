@@ -241,7 +241,7 @@ public class BranchService {
         }
 
         // Unlike operational access, historical reporting allows inactive branches.
-        if ((me.role() == Role.MANAGER || me.role() == Role.WAITER || me.role() == Role.KITCHEN_STAFF)
+        if (me.role() == Role.MANAGER
                 && !managerBranches.existsByUserIdAndBranchId(
                         me.userId(), branchId)) {
             throw notFound();
