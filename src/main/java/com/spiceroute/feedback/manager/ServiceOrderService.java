@@ -80,7 +80,7 @@ public class ServiceOrderService {
     public List<WaiterOrderResponse> waiterQueue(UUID branchId) {
         branches.requireAccessible(branchId);
         return orders.findByBranchIdOrderByCreatedAtDesc(branchId).stream()
-                .filter(o -> o.getStatus() == OrderStatus.READY)
+                .filter(o -> o.getStatus() == OrderStatus.RECEIVED || o.getStatus() == OrderStatus.PREPARING || o.getStatus() == OrderStatus.READY)
                 .map(this::waiterResponse).toList();
     }
 
