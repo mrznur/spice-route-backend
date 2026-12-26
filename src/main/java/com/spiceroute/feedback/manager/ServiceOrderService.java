@@ -40,14 +40,39 @@ public class ServiceOrderService {
     public KitchenTicketResponse updateKitchenStatus(UUID branchId, UUID orderId, OrderStatus next) {
         branches.requireAccessible(branchId);
         DiningOrder order = findOrder(branchId, orderId);
-        boolean allowed = (order.getStatus() == OrderStatus.RECEIVED && next == OrderStatus.PREPARING)
-                || (order.getStatus() == OrderStatus.PREPARING && next == OrderStatus.READY);
-        if (!allowed) throw new ApiException(HttpStatus.CONFLICT, "Kitchen staff can only start preparation or mark an order ready.");
-        if (next == OrderStatus.PREPARING && order.isPreparationTimerEnabled()) {
+        if (order.getStatus() != OrderStatus.RECEIVED || next != OrderStatus.PREPARING) {
+            throw new ApiException(HttpStatus.CONFLICT, "Kitchen staff can only start a new order.");
+        }
+        if (order.isPreparationTimerEnabled()) {
             order.setPreparationStartedAt(java.time.Instant.now());
         }
-        order.setStatus(next);
+        order.setStatus(OrderStatus.PREPARING);
         orders.save(order);
+        List<DiningOrderItem> rows = items.findByOrderId(orderId);
+        rows.forEach(item -> item.setPreparationStatus("PREPARING"));
+        items.saveAll(rows);
+        return kitchenResponse(order);
+    }
+
+    @Transactional
+    public KitchenTicketResponse markItemReady(UUID branchId, UUID orderId, UUID itemId) {
+        branches.requireAccessible(branchId);
+        DiningOrder order = findOrder(branchId, orderId);
+        if (order.getStatus() != OrderStatus.PREPARING) {
+            throw new ApiException(HttpStatus.CONFLICT, "Only items in a preparing order can be marked ready.");
+        }
+        List<DiningOrderItem> rows = items.findByOrderId(orderId);
+        DiningOrderItem target = rows.stream().filter(item -> item.getId().equals(itemId))
+                .findFirst().orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Order item not found."));
+        if (!"PREPARING".equals(target.getPreparationStatus())) {
+            throw new ApiException(HttpStatus.CONFLICT, "This item is already ready or not yet being prepared.");
+        }
+        target.setPreparationStatus("READY");
+        items.save(target);
+        if (!rows.isEmpty() && rows.stream().allMatch(item -> "READY".equals(item.getPreparationStatus()))) {
+            order.setStatus(OrderStatus.READY);
+            orders.save(order);
+        }
         return kitchenResponse(order);
     }
 
@@ -83,7 +108,7 @@ public class ServiceOrderService {
 
     private KitchenTicketResponse kitchenResponse(DiningOrder order) {
         List<KitchenTicketResponse.Item> rows = items.findByOrderId(order.getId()).stream()
-                .map(i -> new KitchenTicketResponse.Item(i.getItemName(), i.getQuantity(), i.getSpecialInstructions()))
+                .map(i -> new KitchenTicketResponse.Item(i.getId(), i.getItemName(), i.getQuantity(), i.getSpecialInstructions(), i.getPreparationStatus()))
                 .toList();
         return new KitchenTicketResponse(order.getId(), order.getOrderNumber(), tableLabel(order),
                 order.getStatus().name(), order.getCreatedAt(), rows);
