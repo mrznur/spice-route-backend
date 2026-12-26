@@ -104,10 +104,12 @@ public class PublicOrderService {
  @Transactional(readOnly=true)
  public OrderResponse getOrder(String token){
   DiningSession session=requireSession(token);
-  DiningOrder order=orders.findFirstByDiningSessionIdOrderByCreatedAtDesc(session.getId()).orElseThrow(()->new ApiException(HttpStatus.NOT_FOUND,"No order has been placed for this dining session."));
+  List<DiningOrder> sessionOrders=orders.findAllByDiningSessionIdOrderByCreatedAtAsc(session.getId());
+  DiningOrder order=sessionOrders.stream().filter(value->value.getStatus()!=OrderStatus.CANCELLED).reduce((first,second)->second)
+    .orElseThrow(()->new ApiException(HttpStatus.NOT_FOUND,"No active order has been placed for this dining session."));
   DiningBill bill=bills.findByDiningSessionId(session.getId()).orElseThrow();
   OrderPayment payment=payments.findFirstByBillIdOrderByCreatedAtDesc(bill.getId()).orElse(null);
-  List<DiningOrderItem> allItems=orders.findAllByDiningSessionIdOrderByCreatedAtAsc(session.getId()).stream().filter(value->value.getStatus()!=OrderStatus.CANCELLED)
+  List<DiningOrderItem> allItems=sessionOrders.stream().filter(value->value.getStatus()!=OrderStatus.CANCELLED)
     .flatMap(value->orderItems.findByOrderId(value.getId()).stream()).toList();
   return response(order,allItems,bill,payment);
  }
