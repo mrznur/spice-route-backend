@@ -17,8 +17,8 @@ public class OrderManagementService {
  private final DiningOrderItemRepository items; private final DiningBillRepository bills;
  private final DiningTableRepository tables; private final DiningSessionRepository sessions; private final OrderPaymentRepository payments;
  public OrderManagementService(BranchService branches,DiningOrderRepository orders,DiningOrderItemRepository items,
-   DiningBillRepository bills,DiningTableRepository tables,DiningSessionRepository sessions){
-  this.branches=branches;this.orders=orders;this.items=items;this.bills=bills;this.tables=tables;this.sessions=sessions;
+   DiningBillRepository bills,DiningTableRepository tables,DiningSessionRepository sessions,OrderPaymentRepository payments){
+  this.branches=branches;this.orders=orders;this.items=items;this.bills=bills;this.tables=tables;this.sessions=sessions;this.payments=payments;
  }
  @Transactional(readOnly=true)
  public List<ManagedOrderResponse> list(UUID branchId){
