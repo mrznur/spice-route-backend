@@ -11,6 +11,7 @@ public record ManagedOrderResponse(
         String status,
         String tableLabel,
         Instant createdAt,
+        String customerNote,
         List<Item> items,
         String billNumber,
         String billStatus,
