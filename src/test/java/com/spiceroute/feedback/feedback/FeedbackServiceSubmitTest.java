@@ -91,7 +91,7 @@ class FeedbackServiceSubmitTest {
         when(branches.findById(branchId)).thenReturn(Optional.of(branch));
         when(restaurants.findById(restaurantId)).thenReturn(Optional.of(restaurant));
 
-        session = new DiningSession();
+        session = ReflectionTestUtils.invokeConstructor(DiningSession.class);
         session.setId(UUID.randomUUID());
         session.setRestaurantId(restaurantId);
         session.setBranchId(branchId);
