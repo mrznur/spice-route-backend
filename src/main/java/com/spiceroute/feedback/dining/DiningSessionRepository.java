@@ -59,6 +59,9 @@ public interface DiningSessionRepository extends JpaRepository<DiningSession, UU
 
     Optional<DiningSession> findByPublicToken(String publicToken);
 
+    @Query(value = "SELECT * FROM dining_sessions WHERE public_token = :publicToken FOR UPDATE", nativeQuery = true)
+    Optional<DiningSession> findByPublicTokenForUpdate(@Param("publicToken") String publicToken);
+
     /**
      * Locks an open session before a manager mutates one of its orders.
      * The restaurant and branch predicates preserve tenant boundaries.

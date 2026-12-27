@@ -6,7 +6,6 @@ import com.spiceroute.feedback.domain.Branch;
 import com.spiceroute.feedback.domain.DiningTable;
 import com.spiceroute.feedback.domain.Feedback;
 import com.spiceroute.feedback.domain.RestaurantStatus;
-import com.spiceroute.feedback.domain.DiningSessionStatus;
 import com.spiceroute.feedback.domain.OrderStatus;
 import com.spiceroute.feedback.dining.DiningSessionRepository;
 import com.spiceroute.feedback.dining.DiningOrderRepository;
@@ -126,8 +125,8 @@ public class FeedbackSubmissionService {
         if (req.sessionToken() == null || req.sessionToken().isBlank()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Dining session is required");
         }
-        var session = sessions.findOpenByPublicTokenForUpdate(
-                req.sessionToken().trim(), DiningSessionStatus.OPEN.name())
+        var session = sessions.findByPublicTokenForUpdate(
+                req.sessionToken().trim())
                 .orElseThrow(() -> new ApiException(HttpStatus.GONE,
                         "This dining session has ended. Please reload the QR menu."));
         if (!session.getTableId().equals(table.getId())
@@ -197,7 +196,9 @@ public class FeedbackSubmissionService {
         feedback.setLanguage(language);
 
         Feedback saved = feedbacks.save(feedback);
-        sessions.closeOpenSession(session.getId(), session.getRestaurantId(), session.getBranchId());
+        if (session.getStatus() == com.spiceroute.feedback.domain.DiningSessionStatus.OPEN) {
+            sessions.closeOpenSession(session.getId(), session.getRestaurantId(), session.getBranchId());
+        }
         return FeedbackResponse.from(saved);
     }
 

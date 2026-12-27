@@ -103,7 +103,7 @@ class FeedbackServiceSubmitTest {
         when(session.getTableId()).thenReturn(tableId);
         when(session.getPublicToken()).thenReturn("token-123");
         when(session.getStatus()).thenReturn(DiningSessionStatus.OPEN);
-        when(sessions.findOpenByPublicTokenForUpdate("token-123", "OPEN"))
+        when(sessions.findByPublicTokenForUpdate("token-123"))
                 .thenReturn(Optional.of(session));
         when(feedbacks.existsByDiningSessionId(session.getId())).thenReturn(false);
         DiningOrder completedOrder = new DiningOrder();
