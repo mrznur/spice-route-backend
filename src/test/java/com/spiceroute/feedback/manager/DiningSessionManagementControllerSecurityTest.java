@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -75,35 +76,50 @@ class DiningSessionManagementControllerSecurityTest {
         return new Cookie("accessToken", jwtService.createAccessToken(user));
     }
 
-    private MockHttpServletRequestBuilder withCsrf(
-            MockHttpServletRequestBuilder request
-    ) {
+    private MockHttpServletRequestBuilder withCsrf(MockHttpServletRequestBuilder request) {
         String token = UUID.randomUUID().toString();
-        return request
-                .cookie(new Cookie("XSRF-TOKEN", token))
-                .header("X-XSRF-TOKEN", token);
+        return request.cookie(new Cookie("XSRF-TOKEN", token)).header("X-XSRF-TOKEN", token);
     }
 
     @Test
-    void unauthenticatedUserCannotCloseDiningSession() throws Exception {
+    void unauthenticatedUserCannotCloseOrSettleDiningSession() throws Exception {
         mockMvc.perform(withCsrf(post(
-                        "/api/branches/{branchId}/dining-sessions/{sessionId}/close",
-                        branchId, sessionId)))
+                        "/api/branches/{branchId}/dining-sessions/{sessionId}/close", branchId, sessionId)))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(withCsrf(post(
+                        "/api/branches/{branchId}/dining-sessions/{sessionId}/cash-payment", branchId, sessionId)))
                 .andExpect(status().isUnauthorized());
 
         verifyNoInteractions(service);
     }
 
     @Test
-    void ownerManagerAndSuperAdminCanRequestSessionClosure() throws Exception {
+    void ownerManagerAndSuperAdminCanRequestSessionClosureAndCashSettlement() throws Exception {
         for (Role role : List.of(Role.OWNER, Role.MANAGER, Role.SUPER_ADMIN)) {
             mockMvc.perform(withCsrf(post(
-                                    "/api/branches/{branchId}/dining-sessions/{sessionId}/close",
-                                    branchId, sessionId))
+                                    "/api/branches/{branchId}/dining-sessions/{sessionId}/close", branchId, sessionId))
                             .cookie(accessCookie(role)))
                     .andExpect(status().isNoContent());
+
+            mockMvc.perform(withCsrf(post(
+                                    "/api/branches/{branchId}/dining-sessions/{sessionId}/cash-payment", branchId, sessionId))
+                            .cookie(accessCookie(role)))
+                    .andExpect(status().isOk());
         }
 
         verify(service, times(3)).close(branchId, sessionId);
+        verify(service, times(3)).recordCashPayment(eq(branchId), eq(sessionId), any(UUID.class));
+    }
+
+    @Test
+    void waiterAndKitchenStaffCannotRecordCashSettlement() throws Exception {
+        for (Role role : List.of(Role.WAITER, Role.KITCHEN_STAFF)) {
+            mockMvc.perform(withCsrf(post(
+                                    "/api/branches/{branchId}/dining-sessions/{sessionId}/cash-payment", branchId, sessionId))
+                            .cookie(accessCookie(role)))
+                    .andExpect(status().isForbidden());
+        }
+
+        verifyNoInteractions(service);
     }
 }

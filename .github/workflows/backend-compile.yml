@@ -31,5 +31,5 @@ jobs:
           cache: maven
       - name: Package backend
         run: mvn -B -DskipTests package
-      - name: Run kitchen and waiter authorization tests
-        run: mvn -B -Dtest=ServiceOrderControllerSecurityTest,StaffControllerSecurityTest,StaffServiceTest,ManagerControllerSecurityTest,BranchServiceTest,PublicOrderServiceTest,PublicDiningSessionServiceTest,DiningSessionManagementServiceTest,OrderManagementServiceTest test
+      - name: Run kitchen, waiter and dining-payment authorization tests
+        run: mvn -B -Dtest=ServiceOrderControllerSecurityTest,StaffControllerSecurityTest,StaffServiceTest,ManagerControllerSecurityTest,BranchServiceTest,PublicOrderServiceTest,PublicDiningSessionServiceTest,DiningSessionManagementServiceTest,DiningSessionManagementControllerSecurityTest,OrderManagementServiceTest test

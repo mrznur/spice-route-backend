@@ -1,5 +1,6 @@
 package com.spiceroute.feedback.manager;
 
+import com.spiceroute.feedback.security.CurrentUser;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -17,6 +18,14 @@ public class DiningSessionManagementController {
 
     public DiningSessionManagementController(DiningSessionManagementService service) {
         this.service = service;
+    }
+
+    @PostMapping("/{sessionId}/cash-payment")
+    public CashSettlementResponse recordCashPayment(
+            @PathVariable UUID branchId,
+            @PathVariable UUID sessionId
+    ) {
+        return service.recordCashPayment(branchId, sessionId, CurrentUser.get().userId());
     }
 
     @PostMapping("/{sessionId}/close")
