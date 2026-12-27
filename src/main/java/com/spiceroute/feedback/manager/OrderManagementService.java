@@ -27,8 +27,15 @@ public class OrderManagementService {
  }
  @Transactional
  public ManagedOrderResponse updateStatus(UUID branchId,UUID orderId,OrderStatus next){
-  branches.requireAccessible(branchId);
+  Branch accessibleBranch=branches.requireAccessible(branchId);
   DiningOrder order=orders.findByIdAndBranchId(orderId,branchId).orElseThrow(()->new ApiException(HttpStatus.NOT_FOUND,"Order not found."));
+  if(next==OrderStatus.CANCELLED){
+   sessions.findOpenByIdAndRestaurantIdAndBranchIdForUpdate(
+     order.getDiningSessionId(),accessibleBranch.getRestaurantId(),branchId)
+     .orElseThrow(()->new ApiException(HttpStatus.CONFLICT,"Only orders in an open dining session can be cancelled."));
+   order=orders.findByIdAndBranchId(orderId,branchId)
+     .orElseThrow(()->new ApiException(HttpStatus.NOT_FOUND,"Order not found."));
+  }
   OrderStatus current=order.getStatus();
   boolean allowed=switch(current){
    case RECEIVED -> next==OrderStatus.PREPARING||next==OrderStatus.CANCELLED;
