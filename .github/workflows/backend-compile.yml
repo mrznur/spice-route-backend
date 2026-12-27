@@ -3,6 +3,7 @@ name: Backend compile and role authorization validation
 on:
   push:
     branches:
+      - main
       - feature/waiter-kitchen-workflow
   pull_request:
     branches:
