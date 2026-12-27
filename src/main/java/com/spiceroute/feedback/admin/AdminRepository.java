@@ -118,5 +118,6 @@ public class AdminRepository {
                          long feedbackTotal, long feedbackToday) {}
 
     record AdminUserRow(UUID id, String name, String email, String role,
-                        boolean active, Instant createdAt, String restaurantName) {}
+                        boolean active, Instant createdAt, String restaurantName,
+                        String planName, String planCode, String subscriptionStatus) {}
 }
