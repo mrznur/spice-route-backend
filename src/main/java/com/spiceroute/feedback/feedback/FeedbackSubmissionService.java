@@ -6,6 +6,10 @@ import com.spiceroute.feedback.domain.Branch;
 import com.spiceroute.feedback.domain.DiningTable;
 import com.spiceroute.feedback.domain.Feedback;
 import com.spiceroute.feedback.domain.RestaurantStatus;
+import com.spiceroute.feedback.domain.DiningSessionStatus;
+import com.spiceroute.feedback.domain.OrderStatus;
+import com.spiceroute.feedback.dining.DiningSessionRepository;
+import com.spiceroute.feedback.dining.DiningOrderRepository;
 import com.spiceroute.feedback.branch.BranchRepository;
 import com.spiceroute.feedback.table.DiningTableRepository;
 import com.spiceroute.feedback.feedback.FeedbackRepository;
@@ -30,6 +34,8 @@ public class FeedbackSubmissionService {
     private final BranchRepository branches;
     private final RestaurantRepository restaurants;
     private final SlidingWindowRateLimiter limiter;
+    private final DiningSessionRepository sessions;
+    private final DiningOrderRepository orders;
     private final int perTableLimit;
     private final int perIpLimit;
 
@@ -39,6 +45,8 @@ public class FeedbackSubmissionService {
             BranchRepository branches,
             RestaurantRepository restaurants,
             SlidingWindowRateLimiter limiter,
+            DiningSessionRepository sessions,
+            DiningOrderRepository orders,
             @Value("${app.rate-limit.per-table:5}") int perTableLimit,
             @Value("${app.rate-limit.per-ip:60}") int perIpLimit
     ) {
@@ -47,6 +55,8 @@ public class FeedbackSubmissionService {
         this.branches = branches;
         this.restaurants = restaurants;
         this.limiter = limiter;
+        this.sessions = sessions;
+        this.orders = orders;
         this.perTableLimit = perTableLimit;
         this.perIpLimit = perIpLimit;
     }
@@ -108,6 +118,30 @@ public class FeedbackSubmissionService {
                         "This QR code is no longer active"
                 ));
 
+        if (req.sessionToken() == null || req.sessionToken().isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Dining session is required");
+        }
+        var session = sessions.findOpenByPublicTokenForUpdate(
+                req.sessionToken().trim(), DiningSessionStatus.OPEN.name())
+                .orElseThrow(() -> new ApiException(HttpStatus.GONE,
+                        "This dining session has ended. Please reload the QR menu."));
+        if (!session.getTableId().equals(table.getId())
+                || !session.getRestaurantId().equals(table.getRestaurantId())
+                || !session.getBranchId().equals(table.getBranchId())) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "Dining session not found");
+        }
+        if (feedbacks.existsByDiningSessionId(session.getId())) {
+            throw new ApiException(HttpStatus.CONFLICT, "Feedback has already been submitted for this visit.");
+        }
+        var sessionOrders = orders.findAllByDiningSessionIdOrderByCreatedAtAsc(session.getId());
+        boolean hasCompletedOrder = sessionOrders.stream().anyMatch(o -> o.getStatus() == OrderStatus.COMPLETED);
+        boolean allOrdersFinished = !sessionOrders.isEmpty() && sessionOrders.stream().allMatch(o ->
+                o.getStatus() == OrderStatus.COMPLETED || o.getStatus() == OrderStatus.CANCELLED);
+        if (!hasCompletedOrder || !allOrdersFinished) {
+            throw new ApiException(HttpStatus.CONFLICT,
+                    "Feedback is available after all orders in this visit are completed.");
+        }
+
         String comment = blankToNull(req.comment());
         String name = blankToNull(req.customerName());
         String phone = blankToNull(req.customerPhone());
@@ -123,8 +157,11 @@ public class FeedbackSubmissionService {
 
         String language;
 
-        if (comment != null) {
-            language = LanguageDetector.detect(comment);
+        String allComments = String.join(" ", java.util.stream.Stream.of(comment,
+                blankToNull(req.foodComment()), blankToNull(req.serviceComment()),
+                blankToNull(req.ambienceComment())).filter(java.util.Objects::nonNull).toList());
+        if (!allComments.isBlank()) {
+            language = LanguageDetector.detect(allComments);
         } else {
             language = req.language() != null
                     && ALLOWED_LANGUAGES.contains(req.language())
@@ -136,14 +173,23 @@ public class FeedbackSubmissionService {
         feedback.setRestaurantId(table.getRestaurantId());
         feedback.setBranchId(table.getBranchId());
         feedback.setTableId(table.getId());
+        feedback.setDiningSessionId(session.getId());
         feedback.setRating(req.rating().shortValue());
         feedback.setComment(comment);
+        feedback.setFoodRating(req.foodRating() == null ? null : req.foodRating().shortValue());
+        feedback.setFoodComment(blankToNull(req.foodComment()));
+        feedback.setServiceRating(req.serviceRating() == null ? null : req.serviceRating().shortValue());
+        feedback.setServiceComment(blankToNull(req.serviceComment()));
+        feedback.setAmbienceRating(req.ambienceRating() == null ? null : req.ambienceRating().shortValue());
+        feedback.setAmbienceComment(blankToNull(req.ambienceComment()));
         feedback.setCustomerName(name);
         feedback.setCustomerPhone(phone);
         feedback.setAnonymous(anonymous);
         feedback.setLanguage(language);
 
-        return FeedbackResponse.from(feedbacks.save(feedback));
+        Feedback saved = feedbacks.save(feedback);
+        sessions.closeOpenSession(session.getId(), session.getRestaurantId(), session.getBranchId());
+        return FeedbackResponse.from(saved);
     }
 
 /**

@@ -22,6 +22,8 @@ public interface FeedbackRepository
             """)
     Double avgRating(@Param("restaurantId") UUID restaurantId, @Param("branchId") UUID branchId);
 
+    boolean existsByDiningSessionId(UUID diningSessionId);
+
     long countByRestaurantId(UUID restaurantId);
 
     long countByRestaurantIdAndBranchId(UUID restaurantId, UUID branchId);

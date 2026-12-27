@@ -21,8 +21,18 @@ public class Feedback {
     @Column(name = "table_id", nullable = false, updatable = false)
     private UUID tableId;
 
+    @Column(name = "dining_session_id", updatable = false)
+    private UUID diningSessionId;
+
     @Column(nullable = false)
     private short rating;
+
+    @Column(name = "food_rating") private Short foodRating;
+    @Column(name = "food_comment", columnDefinition = "TEXT") private String foodComment;
+    @Column(name = "service_rating") private Short serviceRating;
+    @Column(name = "service_comment", columnDefinition = "TEXT") private String serviceComment;
+    @Column(name = "ambience_rating") private Short ambienceRating;
+    @Column(name = "ambience_comment", columnDefinition = "TEXT") private String ambienceComment;
 
     @Column(columnDefinition = "TEXT")
     private String comment;
@@ -53,6 +63,20 @@ public class Feedback {
     public void setBranchId(UUID branchId) { this.branchId = branchId; }
     public UUID getTableId() { return tableId; }
     public void setTableId(UUID tableId) { this.tableId = tableId; }
+    public UUID getDiningSessionId() { return diningSessionId; }
+    public void setDiningSessionId(UUID value) { diningSessionId = value; }
+    public Short getFoodRating() { return foodRating; }
+    public void setFoodRating(Short value) { foodRating = value; }
+    public String getFoodComment() { return foodComment; }
+    public void setFoodComment(String value) { foodComment = value; }
+    public Short getServiceRating() { return serviceRating; }
+    public void setServiceRating(Short value) { serviceRating = value; }
+    public String getServiceComment() { return serviceComment; }
+    public void setServiceComment(String value) { serviceComment = value; }
+    public Short getAmbienceRating() { return ambienceRating; }
+    public void setAmbienceRating(Short value) { ambienceRating = value; }
+    public String getAmbienceComment() { return ambienceComment; }
+    public void setAmbienceComment(String value) { ambienceComment = value; }
     public short getRating() { return rating; }
     public void setRating(short rating) { this.rating = rating; }
     public String getComment() { return comment; }

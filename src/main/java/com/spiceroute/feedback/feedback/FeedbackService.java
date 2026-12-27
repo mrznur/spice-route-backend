@@ -64,7 +64,8 @@ public class FeedbackService {
             Instant from,
             Instant to,
             int page,
-            int size
+            int size,
+            String search
     ) {
         AuthPrincipal principal = CurrentUser.get();
         Role role = principal.role();
@@ -110,6 +111,17 @@ public class FeedbackService {
                         minRating, maxRating, language, from, to
                 );
 
+        if (search != null && !search.isBlank()) {
+            String pattern = "%" + search.trim().toLowerCase() + "%";
+            spec = spec.and((root, query, cb) -> cb.or(
+                    cb.like(cb.lower(root.get("comment")), pattern),
+                    cb.like(cb.lower(root.get("customerName")), pattern),
+                    cb.like(cb.lower(root.get("customerPhone")), pattern),
+                    cb.like(cb.lower(root.get("foodComment")), pattern),
+                    cb.like(cb.lower(root.get("serviceComment")), pattern),
+                    cb.like(cb.lower(root.get("ambienceComment")), pattern)
+            ));
+        }
         Page<Feedback> result = feedbacks.findAll(spec, pageRequest);
 
         // Load labels in one query for the current page.

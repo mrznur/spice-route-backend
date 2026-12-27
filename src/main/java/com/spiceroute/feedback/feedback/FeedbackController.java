@@ -55,6 +55,7 @@ public class FeedbackController {
             @RequestParam(required = false) Short minRating,
             @RequestParam(required = false) Short maxRating,
             @RequestParam(required = false) String language,
+            @RequestParam(required = false) String search,
             @RequestParam(required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false)
@@ -92,7 +93,8 @@ public class FeedbackController {
                 fromInstant,
                 toInstant,
                 page,
-                size
+                size,
+                search
         );
     }
 
