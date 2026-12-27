@@ -178,54 +178,32 @@ public class FeedbackService {
 
         validateBranchFilter(branchId, allowedBranchIds, role, restaurantId);
 
-        long five = countByRating(
-                restaurantId, allowedBranchIds, branchId, role, (short) 5
-        );
-        long four = countByRating(
-                restaurantId, allowedBranchIds, branchId, role, (short) 4
-        );
-        long three = countByRating(
-                restaurantId, allowedBranchIds, branchId, role, (short) 3
-        );
-        long two = countByRating(
-                restaurantId, allowedBranchIds, branchId, role, (short) 2
-        );
-        long one = countByRating(
-                restaurantId, allowedBranchIds, branchId, role, (short) 1
-        );
+        Object[] aggregate;
+        if (allowedBranchIds == null) {
+            aggregate = feedbacks.aggregateRatingStats(
+                    restaurantId, branchId, role == Role.SUPER_ADMIN
+            );
+        } else if (allowedBranchIds.isEmpty()) {
+            return new FeedbackStatsResponse(0, null, 0, 0, 0, 0, 0);
+        } else {
+            aggregate = feedbacks.aggregateRatingStatsForBranches(
+                    restaurantId, branchId, allowedBranchIds
+            );
+        }
 
-        long total = five + four + three + two + one;
-
-        Double avg = total == 0
+        long total = ((Number) aggregate[0]).longValue();
+        Double avg = aggregate[1] == null
                 ? null
-                : (5.0 * five
-                    + 4.0 * four
-                    + 3.0 * three
-                    + 2.0 * two
-                    + one) / total;
+                : ((Number) aggregate[1]).doubleValue();
 
         return new FeedbackStatsResponse(
-                total, avg, five, four, three, two, one
+                total, avg,
+                ((Number) aggregate[2]).longValue(),
+                ((Number) aggregate[3]).longValue(),
+                ((Number) aggregate[4]).longValue(),
+                ((Number) aggregate[5]).longValue(),
+                ((Number) aggregate[6]).longValue()
         );
-    }
-
-    private long countByRating(
-            UUID restaurantId,
-            Set<UUID> allowedBranchIds,
-            UUID branchId,
-            Role role,
-            short rating
-    ) {
-        var spec = role == Role.SUPER_ADMIN
-                ? FeedbackSpecs.searchPlatformWide(
-                        branchId, null, rating, rating, null, null, null
-                )
-                : FeedbackSpecs.search(
-                        restaurantId, allowedBranchIds, branchId, null,
-                        rating, rating, null, null, null
-                );
-
-        return feedbacks.count(spec);
     }
 
     /**
