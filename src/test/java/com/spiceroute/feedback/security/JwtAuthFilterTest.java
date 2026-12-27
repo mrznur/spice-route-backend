@@ -226,6 +226,30 @@ void consecutiveRefreshTokensForSameUserAreUnique() {
         assertNotNull(chain.getRequest());
     }
 
+    @Test
+    void temporaryPasswordUserCanCompleteCorsPreflight() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID restaurantId = UUID.randomUUID();
+        User user = createUser(userId, Role.OWNER, restaurantId);
+        when(user.isMustChangePassword()).thenReturn(true);
+
+        Restaurant restaurant = mock(Restaurant.class);
+        when(restaurant.getStatus()).thenReturn(RestaurantStatus.ACTIVE);
+        when(users.findById(userId)).thenReturn(Optional.of(user));
+        when(restaurants.findById(restaurantId)).thenReturn(Optional.of(restaurant));
+
+        MockHttpServletRequest request = new MockHttpServletRequest("OPTIONS", "/api/branches");
+        request.setServletPath("/api/branches");
+        request.setCookies(new Cookie("accessToken", jwtService.createAccessToken(user)));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+
+        filter.doFilter(request, response, chain);
+
+        assertEquals(200, response.getStatus());
+        assertNotNull(chain.getRequest());
+    }
+
     private User createUser(
             UUID userId,
             Role role,

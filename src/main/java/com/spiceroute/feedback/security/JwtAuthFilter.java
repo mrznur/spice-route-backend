@@ -103,6 +103,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
     private boolean isAllowedDuringPasswordChange(HttpServletRequest request) {
         String path = request.getServletPath();
+        if ("OPTIONS".equals(request.getMethod())) return true;
         if ("GET".equals(request.getMethod()) && "/api/auth/csrf".equals(path)) return true;
         if (!"POST".equals(request.getMethod())) return false;
         return "/api/auth/change-password".equals(path)
