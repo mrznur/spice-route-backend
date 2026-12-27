@@ -31,12 +31,12 @@ class AiSummaryResultMapperTest {
                 }
                 """, List.of("The food was excellent.", "Service was friendly."));
 
-        assertTrue(result.contains("\\"overallSentiment\\":\\"positive\\""));
+        assertTrue(result.contains("\"overallSentiment\":\"positive\""));
         assertFalse(result.contains("01712345678"));
         assertFalse(result.contains("John Doe"));
         assertFalse(result.contains("customer@example.com"));
-        assertTrue(result.contains("\\"mentionCount\\":2"));
-        assertFalse(result.contains("\\"mentionCount\\":99"));
+        assertTrue(result.contains("\"mentionCount\":2"));
+        assertFalse(result.contains("\"mentionCount\":99"));
         assertTrue(result.contains("The food was excellent."));
         assertFalse(result.contains("Invented evidence"));
     }
@@ -53,8 +53,8 @@ class AiSummaryResultMapperTest {
                 }
                 """, List.of());
 
-        assertTrue(result.contains("\\"mentionCount\\":0"));
-        assertFalse(result.contains("\\"mentionCount\\":12"));
+        assertTrue(result.contains("\"mentionCount\":0"));
+        assertFalse(result.contains("\"mentionCount\":12"));
     }
 
     @Test
@@ -72,8 +72,8 @@ class AiSummaryResultMapperTest {
                 }
                 """, List.of("Comment one", "Comment two", "Comment three"));
 
-        assertTrue(result.contains("\\"mentionCount\\":1"));
-        assertFalse(result.contains("\\"mentionCount\\":50"));
+        assertTrue(result.contains("\"mentionCount\":1"));
+        assertFalse(result.contains("\"mentionCount\":50"));
     }
 
     @Test
@@ -98,9 +98,9 @@ class AiSummaryResultMapperTest {
                 }
                 """, List.of("Comment one", "Comment two", "Comment three"));
 
-        assertTrue(result.contains("\\"finding\\":\\"Long wait\\",\\"mentionCount\\":2"));
-        assertTrue(result.contains("\\"finding\\":\\"Good taste\\",\\"mentionCount\\":1"));
-        assertTrue(result.contains("\\"finding\\":\\"Friendly staff\\",\\"mentionCount\\":3"));
+        assertTrue(result.contains("\"finding\":\"Long wait\",\"mentionCount\":2"));
+        assertTrue(result.contains("\"finding\":\"Good taste\",\"mentionCount\":1"));
+        assertTrue(result.contains("\"finding\":\"Friendly staff\",\"mentionCount\":3"));
     }
 
     @Test
