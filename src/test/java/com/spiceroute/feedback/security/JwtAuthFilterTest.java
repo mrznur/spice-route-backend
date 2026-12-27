@@ -175,6 +175,55 @@ void consecutiveRefreshTokensForSameUserAreUnique() {
     assertNotEquals(firstId, secondId);
 }
 
+    @Test
+    void temporaryPasswordUserIsBlockedFromProtectedApis() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID restaurantId = UUID.randomUUID();
+        User user = createUser(userId, Role.OWNER, restaurantId);
+        when(user.isMustChangePassword()).thenReturn(true);
+
+        Restaurant restaurant = mock(Restaurant.class);
+        when(restaurant.getStatus()).thenReturn(RestaurantStatus.ACTIVE);
+        when(users.findById(userId)).thenReturn(Optional.of(user));
+        when(restaurants.findById(restaurantId)).thenReturn(Optional.of(restaurant));
+
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/branches");
+        request.setCookies(new Cookie("accessToken", jwtService.createAccessToken(user)));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+
+        filter.doFilter(request, response, chain);
+
+        assertEquals(403, response.getStatus());
+        assertTrue(response.getContentAsString().contains("Password change required"));
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
+        assertNull(chain.getRequest());
+    }
+
+    @Test
+    void temporaryPasswordUserCanReachChangePasswordEndpoint() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID restaurantId = UUID.randomUUID();
+        User user = createUser(userId, Role.OWNER, restaurantId);
+        when(user.isMustChangePassword()).thenReturn(true);
+
+        Restaurant restaurant = mock(Restaurant.class);
+        when(restaurant.getStatus()).thenReturn(RestaurantStatus.ACTIVE);
+        when(users.findById(userId)).thenReturn(Optional.of(user));
+        when(restaurants.findById(restaurantId)).thenReturn(Optional.of(restaurant));
+
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/auth/change-password");
+        request.setCookies(new Cookie("accessToken", jwtService.createAccessToken(user)));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+
+        filter.doFilter(request, response, chain);
+
+        assertEquals(200, response.getStatus());
+        assertNotNull(SecurityContextHolder.getContext().getAuthentication());
+        assertNotNull(chain.getRequest());
+    }
+
     private User createUser(
             UUID userId,
             Role role,

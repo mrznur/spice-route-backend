@@ -221,6 +221,7 @@ class ManagerServiceTest {
                 user.getRole() == Role.MANAGER
                         && otherRestaurantId.equals(user.getRestaurantId())
                         && "encoded-password".equals(user.getPasswordHash())
+                        && user.isMustChangePassword()
         ));
 
         verify(subscriptionLimits)
