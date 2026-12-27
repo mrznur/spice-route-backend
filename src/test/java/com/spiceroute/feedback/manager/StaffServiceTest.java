@@ -39,13 +39,11 @@ class StaffServiceTest {
     @InjectMocks private StaffService service;
 
     private UUID restaurantId;
-    private UUID foreignRestaurantId;
     private UUID userId;
 
     @BeforeEach
     void setUp() {
         restaurantId = UUID.randomUUID();
-        foreignRestaurantId = UUID.randomUUID();
         userId = UUID.randomUUID();
         AuthPrincipal principal = new AuthPrincipal(
                 userId, "owner@example.com", Role.OWNER, restaurantId);
@@ -112,6 +110,35 @@ class StaffServiceTest {
 
         assertEquals(HttpStatus.NOT_FOUND, exception.getStatus());
         verifyNoInteractions(assignments, refreshTokens);
+    }
+
+
+    @Test
+    void updateRejectsEmailChangeBeforeMutatingStaffOrAssignments() {
+        UUID staffId = UUID.randomUUID();
+        User staff = new User();
+        staff.setName("Original Name");
+        staff.setEmail("original@example.com");
+        staff.setPasswordHash("existing-hash");
+        staff.setRole(Role.WAITER);
+        staff.setRestaurantId(restaurantId);
+
+        StaffRequest request = new StaffRequest(
+                "Changed Name", "different@example.com", "secure-pass-123",
+                StaffRequest.RoleType.KITCHEN_STAFF, List.of(UUID.randomUUID()));
+
+        when(users.findByIdAndRestaurantIdAndRole(
+                staffId, restaurantId, Role.WAITER)).thenReturn(Optional.of(staff));
+
+        ApiException exception = assertThrows(ApiException.class,
+                () -> service.update(staffId, request));
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+        assertEquals("Original Name", staff.getName());
+        assertEquals("original@example.com", staff.getEmail());
+        assertEquals(Role.WAITER, staff.getRole());
+        assertEquals("existing-hash", staff.getPasswordHash());
+        verifyNoInteractions(branches, assignments, refreshTokens, encoder);
     }
 
     @Test
