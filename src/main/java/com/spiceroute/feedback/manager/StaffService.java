@@ -77,13 +77,13 @@ public class StaffService {
     public StaffResponse update(UUID id, StaffRequest request) {
         User user = findStaff(id);
         UUID restaurantId = CurrentUser.restaurantId();
+        if (!user.getEmail().equalsIgnoreCase(request.email().trim())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Staff email cannot be changed");
+        }
         Set<UUID> branchIds = validateBranches(restaurantId, request.branchIds());
         user.setName(request.name().trim());
         user.setRole(toRole(request.role()));
         user.setPasswordHash(encoder.encode(request.password()));
-        if (!user.getEmail().equalsIgnoreCase(request.email().trim())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Staff email cannot be changed");
-        }
         assignments.deleteAllForUser(user.getId());
         assign(user.getId(), branchIds);
         refreshTokens.revokeAllForUser(user.getId());
