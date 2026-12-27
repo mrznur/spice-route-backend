@@ -119,10 +119,13 @@ class EmailServiceTest {
         assertFalse(html.contains("#7A0E22"));
 
         String expectedUrl =
-                "https://spice-route-frontend-peach.vercel.app/verify-email?token=verification-token";
+                "https://spice-route-frontend-peach.vercel.app/verify-email";
 
         assertTrue(html.contains(expectedUrl));
         assertTrue(text.contains(expectedUrl));
+        assertTrue(html.contains("verification-token"));
+        assertTrue(text.contains("verification-token"));
+        assertFalse(html.contains("?token="));
     }
 
     @Test
@@ -144,10 +147,13 @@ class EmailServiceTest {
         assertFalse(html.contains("#7A0E22"));
 
         String expectedUrl =
-                "https://spice-route-frontend-peach.vercel.app/reset-password?token=reset-token";
+                "https://spice-route-frontend-peach.vercel.app/reset-password";
 
         assertTrue(html.contains(expectedUrl));
         assertTrue(text.contains(expectedUrl));
+        assertTrue(html.contains("reset-token"));
+        assertTrue(text.contains("reset-token"));
+        assertFalse(html.contains("?token="));
     }
 
     @Test
@@ -246,7 +252,9 @@ class EmailServiceTest {
         String payload = requestBody.get();
         assertNotNull(payload);
         assertTrue(payload.contains("\"subject\":\"Reset your Spice Route password\""));
-        assertTrue(payload.contains("/reset-password?token=reset-token"));
+        assertTrue(payload.contains("/reset-password"));
+        assertTrue(payload.contains("reset-token"));
+        assertFalse(payload.contains("?token="));
         assertTrue(payload.contains("#53A548"));
         verifyNoInteractions(mailSender);
     }

@@ -29,6 +29,7 @@ final class EmailTemplateService {
             String message,
             String buttonLabel,
             String actionUrl,
+            String actionCode,
             String expiryMessage,
             String safetyMessage
     ) {
@@ -64,6 +65,10 @@ final class EmailTemplateService {
                                                 <div style="padding:28px 0 22px;text-align:center;">
                                                     <a href="%s" style="display:inline-block;background-color:#53A548;border:1px solid #53A548;border-radius:8px;padding:14px 25px;color:#ffffff;text-decoration:none;font-size:15px;font-weight:700;">%s</a>
                                                 </div>
+                                                <div style="margin:0 0 18px;padding:16px;background-color:#F5F8F3;border:1px solid #E7EEE3;border-radius:10px;text-align:center;">
+                                                    <p style="margin:0 0 8px;color:#344334;font-size:13px;line-height:1.6;">Enter this one-time code on the SpiceRoute page:</p>
+                                                    <div style="color:#171717;font-family:Consolas,Monaco,monospace;font-size:18px;font-weight:700;letter-spacing:1px;line-height:1.5;word-break:break-all;">%s</div>
+                                                </div>
                                                 <div style="background-color:#F5F8F3;border:1px solid #E7EEE3;border-radius:10px;padding:14px 16px;">
                                                     <p style="margin:0;color:#526252;font-size:13px;line-height:1.6;">%s</p>
                                                 </div>
@@ -95,6 +100,7 @@ final class EmailTemplateService {
                 escapeHtml(message),
                 escapeHtml(actionUrl),
                 escapeHtml(buttonLabel),
+                escapeHtml(actionCode),
                 escapeHtml(expiryMessage),
                 escapeHtml(safetyMessage),
                 escapeHtml(actionUrl),
@@ -103,7 +109,7 @@ final class EmailTemplateService {
         );
     }
 
-    String buildVerificationEmailHtml(String userName, String verificationUrl) {
+    String buildVerificationEmailHtml(String userName, String verificationUrl, String verificationCode) {
         return buildBrandedEmailHtml(
                 "Email verification",
                 "Welcome to SpiceRoute",
@@ -111,31 +117,34 @@ final class EmailTemplateService {
                 "Thanks for creating your restaurant account. Verify your email address to finish setting up your SpiceRoute workspace.",
                 "Verify email address",
                 verificationUrl,
-                "This verification link will expire in " + verificationTokenExpiryHours + " hours.",
+                verificationCode,
+                "This verification code will expire in " + verificationTokenExpiryHours + " hours.",
                 "If you did not create a SpiceRoute account, you can safely ignore this email."
         );
     }
 
-    String buildVerificationEmailText(String userName, String verificationUrl) {
+    String buildVerificationEmailText(String userName, String verificationUrl, String verificationCode) {
         return """
-                Welcome to Spice Route, %s!
+                Welcome to SpiceRoute, %s!
 
-                Thank you for creating your restaurant account. To complete your registration and start collecting guest feedback, please verify your email address.
+                Thank you for creating your restaurant account. To complete your registration, open the verification page and enter this one-time code:
 
-                Verification Link: %s
+                Verification code: %s
+                Verification page: %s
 
-                This link will expire in %d hours. If you didn't create this account, you can safely ignore this email.
+                This code will expire in %d hours. If you didn't create this account, you can safely ignore this email.
 
                 &copy; %d Spice Route. All rights reserved.
                 """.formatted(
-                userName,
+                userName == null || userName.isBlank() ? "there" : userName,
+                verificationCode,
                 verificationUrl,
                 verificationTokenExpiryHours,
                 java.time.Year.now().getValue()
         );
     }
 
-    String buildPasswordResetEmailHtml(String userName, String resetUrl) {
+    String buildPasswordResetEmailHtml(String userName, String resetUrl, String resetCode) {
         return buildBrandedEmailHtml(
                 "Password reset",
                 "Reset your password",
@@ -143,24 +152,27 @@ final class EmailTemplateService {
                 "We received a request to reset the password for your SpiceRoute account. Use the secure button below to choose a new password.",
                 "Reset password",
                 resetUrl,
-                "This password reset link will expire in " + resetTokenExpiryMinutes + " minutes.",
+                resetCode,
+                "This password reset code will expire in " + resetTokenExpiryMinutes + " minutes.",
                 "If you did not request this change, you can ignore this email. Your current password will remain unchanged."
         );
     }
 
-    String buildPasswordResetEmailText(String userName, String resetUrl) {
+    String buildPasswordResetEmailText(String userName, String resetUrl, String resetCode) {
         return """
                 Reset your password, %s
 
-                You requested to reset your password. Click the link below to create a new password.
+                You requested to reset your password. Open the reset page and enter this one-time code to continue:
 
-                Reset Link: %s
+                Reset code: %s
+                Reset page: %s
 
-                This link will expire in %d minutes. If you didn't request a password reset, you can safely ignore this email.
+                This code will expire in %d minutes. If you didn't request a password reset, you can safely ignore this email.
 
                 &copy; %d Spice Route. All rights reserved.
                 """.formatted(
-                userName,
+                userName == null || userName.isBlank() ? "there" : userName,
+                resetCode,
                 resetUrl,
                 resetTokenExpiryMinutes,
                 java.time.Year.now().getValue()

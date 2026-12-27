@@ -25,17 +25,17 @@ public class EmailService {
     }
 
     public void sendVerificationEmail(String toEmail, String userName, String verificationToken) {
-        String verificationUrl = frontendBaseUrl + "/verify-email?token=" + verificationToken;
+        String verificationUrl = frontendBaseUrl + "/verify-email";
         deliveryService.sendEmail(toEmail, "Verify your Spice Route account",
-                templateService.buildVerificationEmailHtml(userName, verificationUrl),
-                templateService.buildVerificationEmailText(userName, verificationUrl));
+                templateService.buildVerificationEmailHtml(userName, verificationUrl, verificationToken),
+                templateService.buildVerificationEmailText(userName, verificationUrl, verificationToken));
     }
 
     public void sendPasswordResetEmail(String toEmail, String userName, String resetToken) {
-        String resetUrl = frontendBaseUrl + "/reset-password?token=" + resetToken;
+        String resetUrl = frontendBaseUrl + "/reset-password";
         deliveryService.sendEmail(toEmail, "Reset your Spice Route password",
-                templateService.buildPasswordResetEmailHtml(userName, resetUrl),
-                templateService.buildPasswordResetEmailText(userName, resetUrl));
+                templateService.buildPasswordResetEmailHtml(userName, resetUrl, resetToken),
+                templateService.buildPasswordResetEmailText(userName, resetUrl, resetToken));
     }
 
     public static class EmailSendException extends RuntimeException {
