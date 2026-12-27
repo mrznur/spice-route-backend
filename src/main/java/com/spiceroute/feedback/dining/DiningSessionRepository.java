@@ -49,6 +49,14 @@ public interface DiningSessionRepository extends JpaRepository<DiningSession, UU
             @Param("branchId") UUID branchId
     );
 
+
+    /**
+     * Locks a session row during payment settlement. Closed sessions remain
+     * lockable so a delayed, gateway-verified payment can still be recorded.
+     */
+    @Query(value = "SELECT * FROM dining_sessions WHERE id = :sessionId FOR UPDATE", nativeQuery = true)
+    Optional<DiningSession> findByIdForUpdate(@Param("sessionId") UUID sessionId);
+
     Optional<DiningSession> findByPublicToken(String publicToken);
 
     /**

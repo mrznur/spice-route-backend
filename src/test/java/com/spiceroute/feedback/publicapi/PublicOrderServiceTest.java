@@ -8,6 +8,7 @@ import com.spiceroute.feedback.menu.MenuCategoryRepository;
 import com.spiceroute.feedback.menu.MenuItemRepository;
 import com.spiceroute.feedback.branch.BranchRepository;
 import com.spiceroute.feedback.payment.SslCommerzClient;
+import com.spiceroute.feedback.payment.SslCommerzValidationResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -20,6 +21,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
+import org.mockito.InOrder;
 
 class PublicOrderServiceTest {
     private static final String TOKEN = "public-session-token";
@@ -156,4 +158,78 @@ class PublicOrderServiceTest {
         assertEquals(new BigDecimal("320.00"), response.items().get(0).unitPrice());
         assertEquals(new BigDecimal("640.00"), response.bill().total());
     }
+
+    @Test
+    void callbackLocksSessionPaymentAndBillBeforeFinalizingPayment() {
+        String transactionId = "SRP-LOCK-TEST";
+        String validationId = "VAL-LOCK-TEST";
+        UUID billId = UUID.randomUUID();
+        UUID diningSessionId = UUID.randomUUID();
+
+        OrderPayment payment = new OrderPayment();
+        payment.setId(UUID.randomUUID());
+        payment.setBillId(billId);
+        payment.setMerchantTransactionId(transactionId);
+        payment.setAmountBdt(new BigDecimal("640.00"));
+        payment.setStatus(OrderPaymentStatus.PENDING);
+
+        DiningBill bill = new DiningBill();
+        bill.setId(billId);
+        bill.setDiningSessionId(diningSessionId);
+        bill.setStatus(BillStatus.UNPAID);
+
+        when(payments.findByMerchantTransactionId(transactionId)).thenReturn(Optional.of(payment));
+        when(sessions.findByIdForUpdate(diningSessionId)).thenReturn(Optional.of(mock(DiningSession.class)));
+        when(payments.findByMerchantTransactionIdForUpdate(transactionId)).thenReturn(Optional.of(payment));
+        when(bills.findById(billId)).thenReturn(Optional.of(bill));
+        when(bills.findByIdForUpdate(billId)).thenReturn(Optional.of(bill));
+        when(gateway.validateTransaction(validationId)).thenReturn(new SslCommerzValidationResponse(
+                "VALID", transactionId, validationId, "640.00", "BDT",
+                null, null, null, null, null, null, "0", null));
+
+        assertEquals("success", service.handleCallback(transactionId, validationId));
+        assertEquals(OrderPaymentStatus.VALID, payment.getStatus());
+        assertEquals(BillStatus.PAID, bill.getStatus());
+        assertNotNull(bill.getPaidAt());
+
+        InOrder lockOrder = inOrder(sessions, payments, bills);
+        lockOrder.verify(sessions).findByIdForUpdate(diningSessionId);
+        lockOrder.verify(payments).findByMerchantTransactionIdForUpdate(transactionId);
+        lockOrder.verify(bills).findByIdForUpdate(billId);
+    }
+
+    @Test
+    void callbackDoesNotMarkBillPaidWhenBillIsAlreadyVoidedOrPaid() {
+        String transactionId = "SRP-ALREADY-CLOSED";
+        String validationId = "VAL-ALREADY-CLOSED";
+        UUID billId = UUID.randomUUID();
+        UUID diningSessionId = UUID.randomUUID();
+
+        OrderPayment payment = new OrderPayment();
+        payment.setId(UUID.randomUUID());
+        payment.setBillId(billId);
+        payment.setMerchantTransactionId(transactionId);
+        payment.setAmountBdt(new BigDecimal("640.00"));
+        payment.setStatus(OrderPaymentStatus.PENDING);
+
+        DiningBill bill = new DiningBill();
+        bill.setId(billId);
+        bill.setDiningSessionId(diningSessionId);
+        bill.setStatus(BillStatus.VOID);
+
+        when(payments.findByMerchantTransactionId(transactionId)).thenReturn(Optional.of(payment));
+        when(sessions.findByIdForUpdate(diningSessionId)).thenReturn(Optional.of(mock(DiningSession.class)));
+        when(payments.findByMerchantTransactionIdForUpdate(transactionId)).thenReturn(Optional.of(payment));
+        when(bills.findById(billId)).thenReturn(Optional.of(bill));
+        when(bills.findByIdForUpdate(billId)).thenReturn(Optional.of(bill));
+        when(gateway.validateTransaction(validationId)).thenReturn(new SslCommerzValidationResponse(
+                "VALID", transactionId, validationId, "640.00", "BDT",
+                null, null, null, null, null, null, "0", null));
+
+        assertEquals("pending", service.handleCallback(transactionId, validationId));
+        assertEquals(OrderPaymentStatus.PENDING, payment.getStatus());
+        assertEquals(BillStatus.VOID, bill.getStatus());
+        verify(payments, never()).save(any(OrderPayment.class));
+    }
+
 }

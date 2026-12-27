@@ -155,17 +155,27 @@ public class PublicOrderService {
 
  @Transactional
  protected String settle(String transactionId,String validationId,com.spiceroute.feedback.payment.SslCommerzValidationResponse v){
-  OrderPayment payment=payments.findByMerchantTransactionId(transactionId).orElse(null);
+  // Read only enough to identify the session, then acquire locks in the same
+  // order as order placement/cancellation: session -> payment -> bill.
+  OrderPayment candidate=payments.findByMerchantTransactionId(transactionId).orElse(null);
+  if(candidate==null)return "pending";
+  DiningBill candidateBill=bills.findById(candidate.getBillId()).orElseThrow();
+  sessions.findByIdForUpdate(candidateBill.getDiningSessionId())
+    .orElseThrow(()->new ApiException(HttpStatus.NOT_FOUND,"Dining session not found."));
+  OrderPayment payment=payments.findByMerchantTransactionIdForUpdate(transactionId).orElse(null);
   if(payment==null)return "pending";
   if(payment.getStatus()==OrderPaymentStatus.VALID)return "success";
   if(payment.getStatus()!=OrderPaymentStatus.PENDING)return payment.getStatus().name().toLowerCase(Locale.ROOT);
   if(v==null||!transactionId.equals(v.transactionId())||!validationId.equals(v.validationId())
    ||!("VALID".equalsIgnoreCase(v.status())||"VALIDATED".equalsIgnoreCase(v.status()))
    ||!"BDT".equalsIgnoreCase(v.currency())||!amountMatches(payment.getAmountBdt(),v.amount()))return "pending";
+  DiningBill bill=bills.findByIdForUpdate(payment.getBillId()).orElseThrow();
+  if(!candidateBill.getDiningSessionId().equals(bill.getDiningSessionId()))return "pending";
+  if(bill.getStatus()!=BillStatus.UNPAID)return "pending";
   payment.setSslcommerzValidationId(v.validationId());payment.setSslcommerzTransactionId(v.transactionId());payment.setSslcommerzGatewayStatus(v.status());payment.setSslcommerzRiskLevel(v.riskLevel());payment.setVerifiedAt(java.time.Instant.now());
   if(!"0".equals(v.riskLevel())){payment.setStatus(OrderPaymentStatus.REVIEW_REQUIRED);payments.save(payment);return "review";}
   payment.setStatus(OrderPaymentStatus.VALID);payments.save(payment);
-  DiningBill bill=bills.findById(payment.getBillId()).orElseThrow();bill.setStatus(BillStatus.PAID);bill.setPaidAt(java.time.Instant.now());bills.save(bill);return "success";
+  bill.setStatus(BillStatus.PAID);bill.setPaidAt(java.time.Instant.now());bills.save(bill);return "success";
  }
 
  @Transactional(readOnly=true)
