@@ -55,6 +55,11 @@ public class PublicDiningSessionService {
                 .filter(Branch::isActive)
                 .orElseThrow(PublicDiningSessionService::notFound);
 
+        // Verify the branch belongs to the same tenant as the QR table.
+        if (!branch.getRestaurantId().equals(table.getRestaurantId())) {
+            throw notFound();
+        }
+
         Restaurant restaurant = restaurants.findById(table.getRestaurantId())
                 .filter(value -> value.getStatus() == RestaurantStatus.ACTIVE)
                 .orElseThrow(PublicDiningSessionService::notFound);

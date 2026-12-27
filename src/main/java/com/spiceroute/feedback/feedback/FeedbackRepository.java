@@ -22,6 +22,50 @@ public interface FeedbackRepository
             """)
     Double avgRating(@Param("restaurantId") UUID restaurantId, @Param("branchId") UUID branchId);
 
+    @Query(value = """
+            WITH bucketed AS (
+                SELECT f.id, f.created_at,
+                       NTILE(:sampleSize) OVER (ORDER BY f.created_at, f.id) AS bucket
+                FROM feedbacks f
+                WHERE f.restaurant_id = :restaurantId
+                  AND f.branch_id = :branchId
+                  AND f.created_at >= :fromTime
+                  AND f.created_at < :toTime
+            ),
+            representatives AS (
+                SELECT id, created_at,
+                       ROW_NUMBER() OVER (PARTITION BY bucket ORDER BY created_at, id) AS position
+                FROM bucketed
+            )
+            SELECT f.*
+            FROM feedbacks f
+            JOIN representatives r ON r.id = f.id
+            WHERE r.position = 1
+            ORDER BY r.created_at, r.id
+            """, nativeQuery = true)
+    java.util.List<Feedback> findAiSummarySample(
+            @Param("restaurantId") UUID restaurantId,
+            @Param("branchId") UUID branchId,
+            @Param("fromTime") Instant fromTime,
+            @Param("toTime") Instant toTime,
+            @Param("sampleSize") int sampleSize
+    );
+
+    @Query("""
+            SELECT COUNT(f)
+            FROM Feedback f
+            WHERE f.restaurantId = :restaurantId
+              AND f.branchId = :branchId
+              AND f.createdAt >= :fromTime
+              AND f.createdAt < :toTime
+            """)
+    long countForAiSummary(
+            @Param("restaurantId") UUID restaurantId,
+            @Param("branchId") UUID branchId,
+            @Param("fromTime") Instant fromTime,
+            @Param("toTime") Instant toTime
+    );
+
     boolean existsByDiningSessionId(UUID diningSessionId);
 
     long countByRestaurantId(UUID restaurantId);

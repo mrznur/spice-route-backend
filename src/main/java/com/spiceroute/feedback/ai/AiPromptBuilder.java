@@ -14,6 +14,10 @@ final class AiPromptBuilder {
 
     private AiPromptBuilder() {}
 
+    static int fixedPromptCharacters() {
+        return build(List.of()).length();
+    }
+
     static String build(List<String> strippedComments) {
         StringBuilder sb = new StringBuilder();
 
@@ -318,15 +322,15 @@ final class AiPromptBuilder {
                 - Ensure the output is syntactically valid JSON.
                 """);
 
-        sb.append("\\nCUSTOMER FEEDBACK (")
+        sb.append("\nCUSTOMER FEEDBACK (representative sample: ")
                 .append(strippedComments.size())
-                .append(" comments):\\n");
+                .append(" comments):\n");
 
         for (int i = 0; i < strippedComments.size(); i++) {
             sb.append(i + 1)
                     .append(". ")
                     .append(strippedComments.get(i))
-                    .append("\\n");
+                    .append("\n");
         }
 
         return sb.toString();

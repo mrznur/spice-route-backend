@@ -123,6 +123,14 @@ class PublicDiningSessionServiceTest {
     }
 
     @Test
+    void rejectsBranchFromAnotherRestaurant() {
+        branch.setRestaurantId(UUID.randomUUID());
+        ApiException exception = assertThrows(ApiException.class, () -> service.openOrReuse(qrToken));
+        assertEquals(404, exception.getStatus().value());
+        verifyNoInteractions(sessions, restaurants);
+    }
+
+    @Test
     void suspendedRestaurantCannotOpenASession() {
         restaurant.setStatus(RestaurantStatus.SUSPENDED);
 

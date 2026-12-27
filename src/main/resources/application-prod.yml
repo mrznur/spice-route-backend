@@ -49,6 +49,8 @@ springdoc:
 app:
   ai:
     provider: ${AI_PROVIDER:gemini}
+    max-input-characters: ${AI_MAX_INPUT_CHARACTERS:60000}
+    max-sample-comments: ${AI_MAX_SAMPLE_COMMENTS:500}
   public-base-url: ${PUBLIC_BASE_URL}
   frontend-base-url: ${FRONTEND_BASE_URL}
   gemini:

@@ -65,6 +65,8 @@ app:
     provider: ${AI_PROVIDER:gemini}
     daily-limit: ${AI_DAILY_LIMIT:20}
     quota-timezone: ${AI_QUOTA_TIMEZONE:Asia/Dhaka}
+    max-input-characters: ${AI_MAX_INPUT_CHARACTERS:60000}
+    max-sample-comments: ${AI_MAX_SAMPLE_COMMENTS:500}
   gemini:
     api-key: ${GEMINI_API_KEY:disabled}
     model: ${GEMINI_MODEL:gemini-flash-lite-latest}
