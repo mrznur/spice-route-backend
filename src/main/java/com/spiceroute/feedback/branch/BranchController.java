@@ -21,7 +21,7 @@ public class BranchController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','OWNER','MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','OWNER','MANAGER','WAITER','KITCHEN_STAFF')")
     public List<BranchResponse> list() {
         return service.list();
     }

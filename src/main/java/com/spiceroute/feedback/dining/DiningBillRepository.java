@@ -5,5 +5,6 @@ import java.util.Optional;
 import java.util.UUID;
 public interface DiningBillRepository extends JpaRepository<DiningBill,UUID> {
  Optional<DiningBill> findByOrderId(UUID orderId);
+ Optional<DiningBill> findByDiningSessionId(UUID diningSessionId);
  Optional<DiningBill> findById(UUID id);
 }

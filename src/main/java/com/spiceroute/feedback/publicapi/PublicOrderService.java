@@ -48,7 +48,6 @@ public class PublicOrderService {
  @Transactional
  public OrderResponse placeOrder(String token,PlaceOrderRequest request){
   DiningSession session=requireOpenSession(token);
-  if(orders.findByDiningSessionId(session.getId()).isPresent()) throw new ApiException(HttpStatus.CONFLICT,"An order has already been placed for this dining session.");
   Branch branch=branches.findById(session.getBranchId()).filter(Branch::isActive).filter(value->value.getRestaurantId().equals(session.getRestaurantId())).orElseThrow(()->new ApiException(HttpStatus.GONE,"This branch is no longer active."));
   DiningOrder order=new DiningOrder();order.setId(UUID.randomUUID());order.setRestaurantId(session.getRestaurantId());order.setBranchId(session.getBranchId());
   order.setTableId(session.getTableId());order.setDiningSessionId(session.getId());order.setOrderNumber("SR-"+UUID.randomUUID().toString().substring(0,8).toUpperCase(Locale.ROOT));
@@ -80,8 +79,22 @@ public class PublicOrderService {
    row.setSpecialInstructions(blank(requested.specialInstructions()));savedItems.add(row);
   }
   order.setSubtotalBdt(subtotal);order.setTotalBdt(subtotal);orders.save(order);orderItems.saveAll(savedItems);
-  DiningBill bill=new DiningBill();bill.setId(UUID.randomUUID());bill.setOrderId(order.getId());bill.setBillNumber("BILL-"+UUID.randomUUID().toString().substring(0,12).toUpperCase(Locale.ROOT));
-  bill.setSubtotalBdt(subtotal);bill.setTotalBdt(subtotal);bill.setStatus(BillStatus.UNPAID);bills.save(bill);
+  DiningBill bill=bills.findByDiningSessionId(session.getId()).orElse(null);
+  if(bill==null){
+   bill=new DiningBill();bill.setId(UUID.randomUUID());bill.setOrderId(order.getId());bill.setDiningSessionId(session.getId());
+   bill.setBillNumber("BILL-"+UUID.randomUUID().toString().substring(0,12).toUpperCase(Locale.ROOT));
+   bill.setSubtotalBdt(subtotal);bill.setTotalBdt(subtotal);bill.setStatus(BillStatus.UNPAID);
+  }else{
+   if(bill.getStatus()!=BillStatus.UNPAID
+      ||payments.findFirstByBillIdAndStatusOrderByCreatedAtDesc(bill.getId(),OrderPaymentStatus.PENDING).isPresent()
+      ||payments.findFirstByBillIdAndStatusOrderByCreatedAtDesc(bill.getId(),OrderPaymentStatus.REVIEW_REQUIRED).isPresent()
+      ||payments.findFirstByBillIdAndStatusOrderByCreatedAtDesc(bill.getId(),OrderPaymentStatus.VALID).isPresent()){
+    throw new ApiException(HttpStatus.CONFLICT,"This session bill is already being paid or has been paid. No more items can be added.");
+   }
+   bill.setSubtotalBdt(bill.getSubtotalBdt().add(subtotal));
+   bill.setTotalBdt(bill.getTotalBdt().add(subtotal));
+  }
+  bills.save(bill);
   return response(order,savedItems,bill,null);
  }
 
@@ -91,19 +104,24 @@ public class PublicOrderService {
  @Transactional(readOnly=true)
  public OrderResponse getOrder(String token){
   DiningSession session=requireSession(token);
-  DiningOrder order=orders.findByDiningSessionId(session.getId()).orElseThrow(()->new ApiException(HttpStatus.NOT_FOUND,"No order has been placed for this dining session."));
-  DiningBill bill=bills.findByOrderId(order.getId()).orElseThrow();
+  List<DiningOrder> sessionOrders=orders.findAllByDiningSessionIdOrderByCreatedAtAsc(session.getId());
+  DiningOrder order=sessionOrders.stream().filter(value->value.getStatus()!=OrderStatus.CANCELLED).reduce((first,second)->second)
+    .orElseThrow(()->new ApiException(HttpStatus.NOT_FOUND,"No active order has been placed for this dining session."));
+  DiningBill bill=bills.findByDiningSessionId(session.getId()).orElseThrow();
   OrderPayment payment=payments.findFirstByBillIdOrderByCreatedAtDesc(bill.getId()).orElse(null);
-  return response(order,orderItems.findByOrderId(order.getId()),bill,payment);
+  List<DiningOrderItem> allItems=sessionOrders.stream().filter(value->value.getStatus()!=OrderStatus.CANCELLED)
+    .flatMap(value->orderItems.findByOrderId(value.getId()).stream()).toList();
+  return response(order,allItems,bill,payment);
  }
 
  @Transactional(noRollbackFor=ApiException.class)
  public OrderCheckoutResponse startCheckout(String token,OrderCheckoutRequest request,String idempotencyKey){
   if(!StringUtils.hasText(idempotencyKey)||idempotencyKey.length()>100)throw new ApiException(HttpStatus.BAD_REQUEST,"A valid Idempotency-Key header is required.");
   DiningSession session=requireOpenSession(token);
-  DiningOrder order=orders.findByDiningSessionId(session.getId()).orElseThrow(()->new ApiException(HttpStatus.NOT_FOUND,"Order not found."));
-  DiningBill bill=bills.findByOrderId(order.getId()).orElseThrow();
-  if(order.getStatus()==OrderStatus.CANCELLED)throw new ApiException(HttpStatus.CONFLICT,"This order was cancelled and cannot be paid.");
+  List<DiningOrder> sessionOrders=orders.findAllByDiningSessionIdOrderByCreatedAtAsc(session.getId());
+  if(sessionOrders.isEmpty())throw new ApiException(HttpStatus.NOT_FOUND,"Order not found.");
+  if(sessionOrders.stream().noneMatch(order->order.getStatus()!=OrderStatus.CANCELLED))throw new ApiException(HttpStatus.CONFLICT,"All orders in this session were cancelled and cannot be paid.");
+  DiningBill bill=bills.findByDiningSessionId(session.getId()).orElseThrow();
   if(bill.getStatus()!=BillStatus.UNPAID)throw new ApiException(HttpStatus.CONFLICT,"This bill has already been paid or voided.");
   OrderPayment existing=payments.findByBillIdAndIdempotencyKey(bill.getId(),idempotencyKey).orElse(null);
   if(existing!=null){

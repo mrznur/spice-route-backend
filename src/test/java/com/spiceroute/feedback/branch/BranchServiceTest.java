@@ -503,4 +503,79 @@ void superAdminCanDeactivateBranchWithoutActiveTables() {
                 .existsByUserIdAndBranchId(userId, branchId);
     }
 
+    @Test
+    void waiterCanAccessAssignedInactiveBranchForReporting() {
+        authenticate(Role.WAITER, restaurantA);
+        Branch inactiveBranch = branch("Inactive Branch");
+        inactiveBranch.setActive(false);
+        when(branches.findByIdAndRestaurantId(branchId, restaurantA))
+                .thenReturn(Optional.of(inactiveBranch));
+        when(managerBranches.existsByUserIdAndBranchId(userId, branchId))
+                .thenReturn(true);
+
+        assertSame(inactiveBranch, service.requireAccessibleForReporting(branchId));
+        verify(managerBranches).existsByUserIdAndBranchId(userId, branchId);
+    }
+
+    @Test
+    void kitchenStaffCanAccessAssignedInactiveBranchForReporting() {
+        authenticate(Role.KITCHEN_STAFF, restaurantA);
+        Branch inactiveBranch = branch("Inactive Branch");
+        inactiveBranch.setActive(false);
+        when(branches.findByIdAndRestaurantId(branchId, restaurantA))
+                .thenReturn(Optional.of(inactiveBranch));
+        when(managerBranches.existsByUserIdAndBranchId(userId, branchId))
+                .thenReturn(true);
+
+        assertSame(inactiveBranch, service.requireAccessibleForReporting(branchId));
+        verify(managerBranches).existsByUserIdAndBranchId(userId, branchId);
+    }
+
+    @Test
+    void waiterCannotAccessUnassignedBranchForReporting() {
+        assertStaffCannotAccessUnassignedBranchForReporting(Role.WAITER);
+    }
+
+    @Test
+    void kitchenStaffCannotAccessUnassignedBranchForReporting() {
+        assertStaffCannotAccessUnassignedBranchForReporting(Role.KITCHEN_STAFF);
+    }
+
+    private void assertStaffCannotAccessUnassignedBranchForReporting(Role role) {
+        authenticate(role, restaurantA);
+        Branch target = branch("Unassigned Branch");
+        when(branches.findByIdAndRestaurantId(branchId, restaurantA))
+                .thenReturn(Optional.of(target));
+        when(managerBranches.existsByUserIdAndBranchId(userId, branchId))
+                .thenReturn(false);
+
+        assertThrows(ApiException.class,
+                () -> service.requireAccessibleForReporting(branchId));
+        verify(managerBranches).existsByUserIdAndBranchId(userId, branchId);
+    }
+
+    @Test
+    void waiterCannotAccessForeignBranchForReportingEvenIfAssignmentLookupWouldPass() {
+        authenticate(Role.WAITER, restaurantA);
+        when(branches.findByIdAndRestaurantId(branchId, restaurantA))
+                .thenReturn(Optional.empty());
+
+        assertThrows(ApiException.class,
+                () -> service.requireAccessibleForReporting(branchId));
+        verify(managerBranches, never())
+                .existsByUserIdAndBranchId(userId, branchId);
+    }
+
+    @Test
+    void kitchenStaffCannotAccessForeignBranchForReportingEvenIfAssignmentLookupWouldPass() {
+        authenticate(Role.KITCHEN_STAFF, restaurantA);
+        when(branches.findByIdAndRestaurantId(branchId, restaurantA))
+                .thenReturn(Optional.empty());
+
+        assertThrows(ApiException.class,
+                () -> service.requireAccessibleForReporting(branchId));
+        verify(managerBranches, never())
+                .existsByUserIdAndBranchId(userId, branchId);
+    }
+
 }

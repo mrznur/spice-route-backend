@@ -9,7 +9,8 @@ import java.util.UUID;
 @Table(name="bills")
 public class DiningBill {
     @Id private UUID id;
-    @Column(name="order_id", nullable=false, unique=true, updatable=false) private UUID orderId;
+    @Column(name="order_id", nullable=false, updatable=false) private UUID orderId;
+    @Column(name="dining_session_id", nullable=false, updatable=false, unique=true) private UUID diningSessionId;
     @Column(name="bill_number", nullable=false, unique=true, length=32) private String billNumber;
     @Column(nullable=false, length=3) private String currency="BDT";
     @Column(name="subtotal_bdt", nullable=false, precision=12, scale=2) private BigDecimal subtotalBdt;
@@ -20,6 +21,7 @@ public class DiningBill {
     @PrePersist void create(){if(generatedAt==null)generatedAt=Instant.now();}
     public UUID getId(){return id;} public void setId(UUID v){id=v;}
     public UUID getOrderId(){return orderId;} public void setOrderId(UUID v){orderId=v;}
+    public UUID getDiningSessionId(){return diningSessionId;} public void setDiningSessionId(UUID v){diningSessionId=v;}
     public String getBillNumber(){return billNumber;} public void setBillNumber(String v){billNumber=v;}
     public String getCurrency(){return currency;} public BigDecimal getSubtotalBdt(){return subtotalBdt;} public void setSubtotalBdt(BigDecimal v){subtotalBdt=v;}
     public BigDecimal getTotalBdt(){return totalBdt;} public void setTotalBdt(BigDecimal v){totalBdt=v;}

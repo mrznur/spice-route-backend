@@ -58,7 +58,7 @@ public class BranchService {
         UUID restaurantId = CurrentUser.restaurantId();
         List<Branch> result;
 
-        if (me.role() == Role.MANAGER) {
+        if (me.role() == Role.MANAGER || me.role() == Role.WAITER || me.role() == Role.KITCHEN_STAFF) {
             List<UUID> ids = managerBranches.findByUserId(me.userId())
                     .stream()
                     .map(ManagerBranch::getBranchId)
@@ -71,13 +71,17 @@ public class BranchService {
             result = branches.findByRestaurantIdOrderByNameAsc(restaurantId);
         }
 
+        if (me.role() == Role.WAITER || me.role() == Role.KITCHEN_STAFF) {
+            result = result.stream().filter(Branch::isActive).toList();
+        }
+
         return result.stream().map(BranchResponse::from).toList();
     }
 
     /**
      * SUPER_ADMIN can access any existing active branch.
      * OWNER is restricted to active branches in their restaurant.
-     * MANAGER is restricted to their assigned active branches.
+     * MANAGER, WAITER and KITCHEN_STAFF are restricted to assigned active branches.
      */
     @Transactional(readOnly = true)
     public Branch requireAccessible(UUID branchId) {
@@ -98,7 +102,7 @@ public class BranchService {
             throw notFound();
         }
 
-        if (me.role() == Role.MANAGER
+        if ((me.role() == Role.MANAGER || me.role() == Role.WAITER || me.role() == Role.KITCHEN_STAFF)
                 && !managerBranches.existsByUserIdAndBranchId(
                         me.userId(), branchId)) {
             throw notFound();
@@ -219,7 +223,7 @@ public class BranchService {
      * Allows historical reporting for existing branches, including inactive ones.
      * SUPER_ADMIN can access any existing branch.
      * OWNER is restricted to their restaurant.
-     * MANAGER is restricted to assigned branches in their restaurant.
+     * MANAGER, WAITER and KITCHEN_STAFF are restricted to assigned branches in their restaurant.
      */
     @Transactional(readOnly = true)
     public Branch requireAccessibleForReporting(UUID branchId) {
@@ -237,7 +241,9 @@ public class BranchService {
         }
 
         // Unlike operational access, historical reporting allows inactive branches.
-        if (me.role() == Role.MANAGER
+        if ((me.role() == Role.MANAGER
+                || me.role() == Role.WAITER
+                || me.role() == Role.KITCHEN_STAFF)
                 && !managerBranches.existsByUserIdAndBranchId(
                         me.userId(), branchId)) {
             throw notFound();

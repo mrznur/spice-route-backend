@@ -15,6 +15,7 @@ public class DiningOrderItem {
     @Column(nullable=false) private int quantity;
     @Column(name="line_total_bdt", nullable=false, precision=12, scale=2) private BigDecimal lineTotalBdt;
     @Column(name="special_instructions", length=300) private String specialInstructions;
+    @Column(name="preparation_status", nullable=false, length=20) private String preparationStatus = "PENDING";
     public UUID getId(){return id;} public void setId(UUID v){id=v;}
     public UUID getOrderId(){return orderId;} public void setOrderId(UUID v){orderId=v;}
     public UUID getMenuItemId(){return menuItemId;} public void setMenuItemId(UUID v){menuItemId=v;}
@@ -23,4 +24,5 @@ public class DiningOrderItem {
     public int getQuantity(){return quantity;} public void setQuantity(int v){quantity=v;}
     public BigDecimal getLineTotalBdt(){return lineTotalBdt;} public void setLineTotalBdt(BigDecimal v){lineTotalBdt=v;}
     public String getSpecialInstructions(){return specialInstructions;} public void setSpecialInstructions(String v){specialInstructions=v;}
+    public String getPreparationStatus(){return preparationStatus;} public void setPreparationStatus(String v){preparationStatus=v;}
 }
