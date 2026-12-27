@@ -149,7 +149,7 @@ final class EmailTemplateService {
                 "Password reset",
                 "Reset your password",
                 "Hello " + (userName == null || userName.isBlank() ? "there" : userName) + ",",
-                "We received a request to reset the password for your SpiceRoute account. Use the secure button below to choose a new password.",
+                "We received a request to reset the password for your SpiceRoute account. Open the reset page and enter the one-time code below to choose a new password.",
                 "Reset password",
                 resetUrl,
                 resetCode,
