@@ -96,13 +96,13 @@ class FeedbackServiceSubmitTest {
         when(branches.findById(branchId)).thenReturn(Optional.of(branch));
         when(restaurants.findById(restaurantId)).thenReturn(Optional.of(restaurant));
 
-        session = ReflectionTestUtils.invokeConstructor(DiningSession.class);
-        session.setId(UUID.randomUUID());
-        session.setRestaurantId(restaurantId);
-        session.setBranchId(branchId);
-        session.setTableId(tableId);
-        session.setPublicToken("token-123");
-        session.setStatus(DiningSessionStatus.OPEN);
+        session = mock(DiningSession.class);
+        when(session.getId()).thenReturn(UUID.randomUUID());
+        when(session.getRestaurantId()).thenReturn(restaurantId);
+        when(session.getBranchId()).thenReturn(branchId);
+        when(session.getTableId()).thenReturn(tableId);
+        when(session.getPublicToken()).thenReturn("token-123");
+        when(session.getStatus()).thenReturn(DiningSessionStatus.OPEN);
         when(sessions.findOpenByPublicTokenForUpdate("token-123", "OPEN"))
                 .thenReturn(Optional.of(session));
         when(feedbacks.existsByDiningSessionId(session.getId())).thenReturn(false);
