@@ -1,4 +1,4 @@
-name: Backend compile validation
+name: Backend compile and role authorization validation
 
 on:
   push:
@@ -28,5 +28,7 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
-      - name: Package backend without running tests
+      - name: Package backend
         run: mvn -B -DskipTests package
+      - name: Run kitchen and waiter authorization tests
+        run: mvn -B -Dtest=ServiceOrderControllerSecurityTest,BranchServiceTest test
