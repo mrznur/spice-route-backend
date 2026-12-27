@@ -86,8 +86,7 @@ class AdminPaymentReviewServiceTest {
 
     @Test
     void clampsPageAndPageSizeForAllPayments() {
-        when(payments.searchAdminPayments(
-                isNull(),
+        when(payments.findAdminPayments(
                 isNull(),
                 isNull(),
                 any(Pageable.class)
@@ -103,8 +102,7 @@ class AdminPaymentReviewServiceTest {
 
         assertEquals(0, response.page());
         assertEquals(50, response.size());
-        verify(payments).searchAdminPayments(
-                isNull(),
+        verify(payments).findAdminPayments(
                 isNull(),
                 isNull(),
                 argThat(pageable ->

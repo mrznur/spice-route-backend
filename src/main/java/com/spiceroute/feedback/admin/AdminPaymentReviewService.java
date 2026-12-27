@@ -49,19 +49,17 @@ public class AdminPaymentReviewService {
                 ? transactionId.trim()
                 : null;
 
-        Page<Payment> result = payments.searchAdminPayments(
-                status,
-                restaurantId,
-                transactionFilter,
-                PageRequest.of(
-                        safePage,
-                        safeSize,
-                        Sort.by(
-                                Sort.Order.desc("createdAt"),
-                                Sort.Order.desc("id")
-                        )
+        Pageable pageable = PageRequest.of(
+                safePage,
+                safeSize,
+                Sort.by(
+                        Sort.Order.desc("createdAt"),
+                        Sort.Order.desc("id")
                 )
         );
+        Page<Payment> result = transactionFilter == null
+                ? payments.findAdminPayments(status, restaurantId, pageable)
+                : payments.searchAdminPayments(status, restaurantId, transactionFilter, pageable);
 
         return toPageResponse(result, safePage, safeSize);
     }
