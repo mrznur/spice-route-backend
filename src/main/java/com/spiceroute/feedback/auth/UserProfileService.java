@@ -14,7 +14,6 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.util.Locale;
 
 @Service
 public class UserProfileService {
@@ -89,7 +88,7 @@ public class UserProfileService {
             user.setAvatarMimeType(mimeType);
             String filename = file.getOriginalFilename();
             if (filename != null) {
-                filename = filename.replace('\\\\', '/');
+                filename = filename.replace('\\', '/');
                 filename = filename.substring(filename.lastIndexOf('/') + 1);
                 filename = filename.replaceAll("[^A-Za-z0-9._-]", "_");
                 if (filename.length() > 255) filename = filename.substring(filename.length() - 255);
