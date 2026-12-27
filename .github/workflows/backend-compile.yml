@@ -31,4 +31,4 @@ jobs:
       - name: Package backend
         run: mvn -B package
       - name: Run kitchen and waiter authorization tests
-        run: mvn -B -Dtest=ServiceOrderControllerSecurityTest test
+        run: mvn -B -Dtest=ServiceOrderControllerSecurityTest,BranchServiceTest test
