@@ -84,18 +84,12 @@ public class FeedbackController {
                 ? null
                 : to.plusDays(1).atStartOfDay(zone).toInstant();
 
-        return service.list(
-                branchId,
-                tableId,
-                minRating,
-                maxRating,
-                normalizedLanguage,
-                fromInstant,
-                toInstant,
-                page,
-                size,
-                search
-        );
+        if (search == null || search.isBlank()) {
+            return service.list(branchId, tableId, minRating, maxRating,
+                    normalizedLanguage, fromInstant, toInstant, page, size);
+        }
+        return service.list(branchId, tableId, minRating, maxRating,
+                normalizedLanguage, fromInstant, toInstant, page, size, search);
     }
 
     /** Authenticated — summary stats for performance/dashboard pages. */

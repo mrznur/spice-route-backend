@@ -8,6 +8,12 @@ import com.spiceroute.feedback.domain.DiningTable;
 import com.spiceroute.feedback.domain.Feedback;
 import com.spiceroute.feedback.domain.Restaurant;
 import com.spiceroute.feedback.domain.RestaurantStatus;
+import com.spiceroute.feedback.domain.DiningSession;
+import com.spiceroute.feedback.domain.DiningSessionStatus;
+import com.spiceroute.feedback.domain.DiningOrder;
+import com.spiceroute.feedback.domain.OrderStatus;
+import com.spiceroute.feedback.dining.DiningSessionRepository;
+import com.spiceroute.feedback.dining.DiningOrderRepository;
 import com.spiceroute.feedback.branch.BranchRepository;
 import com.spiceroute.feedback.table.DiningTableRepository;
 import com.spiceroute.feedback.feedback.FeedbackRepository;
@@ -34,6 +40,9 @@ class FeedbackServiceSubmitTest {
     private BranchRepository branches;
     private RestaurantRepository restaurants;
         private SlidingWindowRateLimiter limiter;
+    private DiningSessionRepository sessions;
+    private DiningOrderRepository orders;
+    private DiningSession session;
     private FeedbackSubmissionService service;
 
     private final UUID restaurantId = UUID.randomUUID();
@@ -51,12 +60,14 @@ class FeedbackServiceSubmitTest {
         branches = mock(BranchRepository.class);
         restaurants = mock(RestaurantRepository.class);
         limiter = mock(SlidingWindowRateLimiter.class);
+        sessions = mock(DiningSessionRepository.class);
+        orders = mock(DiningOrderRepository.class);
 
         when(limiter.tryAcquire(anyString(), anyInt(), any(Duration.class)))
                 .thenReturn(true);
 
         service = new FeedbackSubmissionService(
-                feedbacks, tables, branches, restaurants, limiter, 5, 60
+                feedbacks, tables, branches, restaurants, limiter, sessions, orders, 5, 60
         );
 
         table = new DiningTable();
@@ -79,6 +90,22 @@ class FeedbackServiceSubmitTest {
         when(tables.findByQrToken("token-123")).thenReturn(Optional.of(table));
         when(branches.findById(branchId)).thenReturn(Optional.of(branch));
         when(restaurants.findById(restaurantId)).thenReturn(Optional.of(restaurant));
+
+        session = new DiningSession();
+        session.setId(UUID.randomUUID());
+        session.setRestaurantId(restaurantId);
+        session.setBranchId(branchId);
+        session.setTableId(tableId);
+        session.setPublicToken("token-123");
+        session.setStatus(DiningSessionStatus.OPEN);
+        when(sessions.findOpenByPublicTokenForUpdate("token-123", "OPEN"))
+                .thenReturn(Optional.of(session));
+        when(feedbacks.existsByDiningSessionId(session.getId())).thenReturn(false);
+        DiningOrder completedOrder = new DiningOrder();
+        completedOrder.setDiningSessionId(session.getId());
+        completedOrder.setStatus(OrderStatus.COMPLETED);
+        when(orders.findAllByDiningSessionIdOrderByCreatedAtAsc(session.getId()))
+                .thenReturn(java.util.List.of(completedOrder));
 
         when(feedbacks.save(any(Feedback.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));

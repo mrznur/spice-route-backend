@@ -14,6 +14,6 @@ public record SubmitFeedbackRequest(
  @Min(1) @Max(5) Integer ambienceRating, @Size(max=1000) String ambienceComment
 ) {
  public SubmitFeedbackRequest(String qrToken,Integer rating,String comment,String customerName,String customerPhone,String language,Boolean anonymous) {
-  this(qrToken,rating,comment,customerName,customerPhone,language,anonymous,null,null,null,null,null,null,null);
+  this(qrToken,rating,comment,customerName,customerPhone,language,anonymous,qrToken,null,null,null,null,null,null);
  }
 }

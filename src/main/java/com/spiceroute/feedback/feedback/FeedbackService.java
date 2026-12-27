@@ -47,6 +47,12 @@ public class FeedbackService {
         this.managerBranches = managerBranches;
     }
 
+    @Transactional(readOnly = true)
+    public FeedbackPageResponse list(UUID branchId, UUID tableId, Short minRating,
+            Short maxRating, String language, Instant from, Instant to, int page, int size) {
+        return list(branchId, tableId, minRating, maxRating, language, from, to, page, size, null);
+    }
+
     /**
      * Paginated feedback list.
      *
