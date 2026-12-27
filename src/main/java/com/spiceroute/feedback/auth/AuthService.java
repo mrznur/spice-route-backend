@@ -151,7 +151,8 @@ public class AuthService {
                         owner.getName(),
                         owner.getEmail(),
                         owner.getRole(),
-                        owner.getRestaurantId()
+                        owner.getRestaurantId(),
+                        owner.isMustChangePassword()
                 )
         );
     }
@@ -259,6 +260,7 @@ public class AuthService {
         }
 
         user.setPasswordHash(encoder.encode(newPassword));
+        user.setMustChangePassword(false);
 
         // Invalidate every existing refresh-token session.
         revocationService.revokeAllForUser(userId);
@@ -502,7 +504,8 @@ public class AuthService {
                         user.getName(),
                         user.getEmail(),
                         user.getRole(),
-                        user.getRestaurantId()
+                        user.getRestaurantId(),
+                        user.isMustChangePassword()
                 )
         );
     }

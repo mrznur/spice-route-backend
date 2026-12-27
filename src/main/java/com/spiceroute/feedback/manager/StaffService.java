@@ -66,6 +66,7 @@ public class StaffService {
         user.setName(request.name().trim());
         user.setEmail(email);
         user.setPasswordHash(encoder.encode(request.password()));
+        user.setMustChangePassword(true);
         user.setRole(toRole(request.role()));
         user.setRestaurantId(restaurantId);
         user = users.save(user);
@@ -84,6 +85,7 @@ public class StaffService {
         user.setName(request.name().trim());
         user.setRole(toRole(request.role()));
         user.setPasswordHash(encoder.encode(request.password()));
+        user.setMustChangePassword(true);
         assignments.deleteAllForUser(user.getId());
         assign(user.getId(), branchIds);
         refreshTokens.revokeAllForUser(user.getId());

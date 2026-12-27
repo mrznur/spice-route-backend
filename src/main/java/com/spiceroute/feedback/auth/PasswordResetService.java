@@ -162,6 +162,7 @@ final class PasswordResetService {
                 ));
 
         user.setPasswordHash(encoder.encode(newPassword));
+        user.setMustChangePassword(false);
 
         // Revoke all refresh tokens for this user
         revocationService.revokeAllForUser(userId);

@@ -133,6 +133,7 @@ public class ManagerService {
         manager.setName(req.name().trim());
         manager.setEmail(email);
         manager.setPasswordHash(encoder.encode(req.password()));
+        manager.setMustChangePassword(true);
         manager.setRole(Role.MANAGER);
         manager.setRestaurantId(restaurantId);
         manager = users.save(manager);
@@ -175,6 +176,7 @@ public class ManagerService {
     public void resetPassword(UUID id, ResetPasswordRequest req) {
         User manager = findManagerForCurrentUser(id);
         manager.setPasswordHash(encoder.encode(req.newPassword()));
+        manager.setMustChangePassword(true);
         refreshTokenRepo.revokeAllForUser(manager.getId());
     }
 

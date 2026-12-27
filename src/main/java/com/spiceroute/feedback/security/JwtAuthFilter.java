@@ -68,6 +68,13 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                     User user = users.findById(userId).orElse(null);
 
                     if (user != null && user.isActive() && canAccessRestaurant(user)) {
+                        if (user.isMustChangePassword() && !isAllowedDuringPasswordChange(request)) {
+                            response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                            response.setContentType("application/json");
+                            response.getWriter().write("{\"status\":403,\"error\":\"Password change required before accessing this resource\"}");
+                            return;
+                        }
+
                         AuthPrincipal principal = new AuthPrincipal(
                                 user.getId(),
                                 user.getEmail(),
@@ -92,6 +99,15 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         }
 
         chain.doFilter(request, response);
+    }
+
+    private boolean isAllowedDuringPasswordChange(HttpServletRequest request) {
+        String path = request.getServletPath();
+        if ("GET".equals(request.getMethod()) && "/api/auth/csrf".equals(path)) return true;
+        if (!"POST".equals(request.getMethod())) return false;
+        return "/api/auth/change-password".equals(path)
+                || "/api/auth/logout".equals(path)
+                || "/api/auth/refresh".equals(path);
     }
 
     private boolean canAccessRestaurant(User user) {
