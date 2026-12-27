@@ -42,7 +42,7 @@ public class AiSummaryService {
      * Increment this whenever the report schema or prompt changes
      * in a way that should invalidate previously generated reports.
      */
-    private static final String REPORT_VERSION = "restaurant-report-v3";
+    private static final String REPORT_VERSION = "restaurant-report-v4-category-feedback";
 
     private final FeedbackRepository feedbacks;
     private final AiSummaryRepository summaries;
@@ -147,8 +147,17 @@ public class AiSummaryService {
         List<Feedback> all = feedbacks.findAll(spec);
 
         List<String> rawComments = all.stream()
-                .map(Feedback::getComment)
-                .filter(c -> c != null && !c.isBlank() && c.trim().length() > 3)
+                .map(feedback -> java.util.stream.Stream.of(
+                        feedback.getComment(),
+                        feedback.getFoodRating() == null ? null : "Food rating: " + feedback.getFoodRating() + "/5",
+                        feedback.getFoodComment() == null ? null : "Food comment: " + feedback.getFoodComment(),
+                        feedback.getServiceRating() == null ? null : "Service rating: " + feedback.getServiceRating() + "/5",
+                        feedback.getServiceComment() == null ? null : "Service comment: " + feedback.getServiceComment(),
+                        feedback.getAmbienceRating() == null ? null : "Ambience rating: " + feedback.getAmbienceRating() + "/5",
+                        feedback.getAmbienceComment() == null ? null : "Ambience comment: " + feedback.getAmbienceComment()
+                ).filter(value -> value != null && !value.isBlank())
+                 .collect(java.util.stream.Collectors.joining("\\n")))
+                .filter(value -> value.trim().length() > 3)
                 .toList();
 
         if (rawComments.size() < MIN_COMMENTS) {
