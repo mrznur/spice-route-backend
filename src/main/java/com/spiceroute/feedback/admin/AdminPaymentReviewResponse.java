@@ -34,14 +34,15 @@ public record AdminPaymentReviewResponse(
 ) {
     public static AdminPaymentReviewResponse from(
             Payment payment,
-            String restaurantName
+            String restaurantName,
+            String planCode
     ) {
         return new AdminPaymentReviewResponse(
                 payment.getId(),
                 payment.getRestaurantId(),
                 restaurantName,
                 payment.getMerchantTransactionId(),
-                payment.getCheckoutPlanCode(),
+                planCode,
                 payment.getAmountBdt(),
                 payment.getCurrency(),
                 payment.getStatus().name(),

@@ -3,9 +3,11 @@ package com.spiceroute.feedback.admin;
 import com.spiceroute.feedback.domain.Payment;
 import com.spiceroute.feedback.domain.PaymentStatus;
 import com.spiceroute.feedback.domain.Restaurant;
+import com.spiceroute.feedback.domain.SubscriptionPlan;
 import com.spiceroute.feedback.payment.PaymentWorkflowService;
 import com.spiceroute.feedback.payment.PaymentRepository;
 import com.spiceroute.feedback.restaurant.RestaurantRepository;
+import com.spiceroute.feedback.subscription.SubscriptionPlanRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -34,6 +36,9 @@ class AdminPaymentReviewServiceTest {
     @Mock
     private PaymentWorkflowService workflow;
 
+    @Mock
+    private SubscriptionPlanRepository plans;
+
     @InjectMocks
     private AdminPaymentReviewService service;
 
@@ -43,7 +48,12 @@ class AdminPaymentReviewServiceTest {
         Payment payment = new Payment();
         payment.setRestaurantId(restaurantId);
         payment.setMerchantTransactionId("SP-123");
-        payment.setCheckoutPlanCode("GROWTH");
+        payment.setCheckoutPlanCode("STARTER");
+        UUID purchasedPlanId = UUID.randomUUID();
+        payment.setPlanId(purchasedPlanId);
+
+        SubscriptionPlan purchasedPlan = new SubscriptionPlan();
+        purchasedPlan.setCode("GROWTH");
         payment.setAmountBdt(1500);
         payment.setStatus(PaymentStatus.VALID);
 
@@ -59,6 +69,8 @@ class AdminPaymentReviewServiceTest {
 
         when(restaurants.findById(restaurantId))
                 .thenReturn(Optional.of(restaurant));
+        when(plans.findById(purchasedPlanId))
+                .thenReturn(Optional.of(purchasedPlan));
 
         AdminPaymentReviewPageResponse response = service.listAllPayments(
                 2,
@@ -75,6 +87,7 @@ class AdminPaymentReviewServiceTest {
         assertEquals("Test Restaurant", response.items().get(0).restaurantName());
         assertEquals("SP-123", response.items().get(0).transactionId());
         assertEquals("VALID", response.items().get(0).status());
+        assertEquals("GROWTH", response.items().get(0).planCode());
 
         verify(payments).searchAdminPayments(
                 eq(PaymentStatus.VALID),

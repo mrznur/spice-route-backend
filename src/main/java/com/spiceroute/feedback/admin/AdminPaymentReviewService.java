@@ -7,6 +7,7 @@ import com.spiceroute.feedback.domain.Restaurant;
 import com.spiceroute.feedback.payment.PaymentWorkflowService;
 import com.spiceroute.feedback.payment.PaymentRepository;
 import com.spiceroute.feedback.restaurant.RestaurantRepository;
+import com.spiceroute.feedback.subscription.SubscriptionPlanRepository;
 import com.spiceroute.feedback.security.CurrentUser;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -25,15 +26,18 @@ public class AdminPaymentReviewService {
     private final PaymentRepository payments;
     private final RestaurantRepository restaurants;
     private final PaymentWorkflowService workflow;
+    private final SubscriptionPlanRepository plans;
 
     public AdminPaymentReviewService(
             PaymentRepository payments,
             RestaurantRepository restaurants,
-            PaymentWorkflowService workflow
+            PaymentWorkflowService workflow,
+            SubscriptionPlanRepository plans
     ) {
         this.payments = payments;
         this.restaurants = restaurants;
         this.workflow = workflow;
+        this.plans = plans;
     }
 
     @Transactional(readOnly = true)
@@ -147,6 +151,16 @@ public class AdminPaymentReviewService {
                         "The payment restaurant could not be found."
                 ));
 
-        return AdminPaymentReviewResponse.from(payment, restaurant.getName());
+        String purchasedPlanCode = payment.getPlanId() == null
+                ? null
+                : plans.findById(payment.getPlanId())
+                        .map(plan -> plan.getCode())
+                        .orElse(null);
+
+        return AdminPaymentReviewResponse.from(
+                payment,
+                restaurant.getName(),
+                purchasedPlanCode
+        );
     }
 }
