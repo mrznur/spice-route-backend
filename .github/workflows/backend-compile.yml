@@ -33,3 +33,5 @@ jobs:
         run: mvn -B -DskipTests package
       - name: Run kitchen, waiter and dining-payment authorization tests
         run: mvn -B -Dtest=ServiceOrderControllerSecurityTest,StaffControllerSecurityTest,StaffServiceTest,ManagerControllerSecurityTest,BranchServiceTest,PublicOrderServiceTest,PublicDiningSessionServiceTest,DiningSessionManagementServiceTest,DiningSessionManagementControllerSecurityTest,OrderManagementServiceTest test
+
+# Trigger compile validation for the bill history endpoint.
