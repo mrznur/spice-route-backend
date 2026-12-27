@@ -58,9 +58,15 @@ public class PaymentService {
                 )
         );
 
+        java.util.Map<UUID, String> planCodes =
+                workflow.findPlanCodesForPayments(result.getContent());
+
         return new PaymentHistoryPageResponse(
                 result.getContent().stream()
-                        .map(PaymentHistoryItemResponse::from)
+                        .map(payment -> PaymentHistoryItemResponse.from(
+                                payment,
+                                planCodes.get(payment.getPlanId())
+                        ))
                         .toList(),
                 result.getTotalElements(),
                 result.getTotalPages(),

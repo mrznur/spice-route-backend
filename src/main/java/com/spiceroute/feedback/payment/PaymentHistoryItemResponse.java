@@ -9,6 +9,7 @@ public record PaymentHistoryItemResponse(
         UUID paymentId,
         String transactionId,
         String planCode,
+        String checkoutPlanCode,
         long amountBdt,
         String currency,
         String status,
@@ -18,10 +19,11 @@ public record PaymentHistoryItemResponse(
         Instant billingPeriodStart,
         Instant billingPeriodEnd
 ) {
-    public static PaymentHistoryItemResponse from(Payment payment) {
+    public static PaymentHistoryItemResponse from(Payment payment, String planCode) {
         return new PaymentHistoryItemResponse(
                 payment.getId(),
                 payment.getMerchantTransactionId(),
+                planCode,
                 payment.getCheckoutPlanCode(),
                 payment.getAmountBdt(),
                 payment.getCurrency(),

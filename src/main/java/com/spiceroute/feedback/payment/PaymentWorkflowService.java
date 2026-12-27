@@ -113,6 +113,22 @@ public class PaymentWorkflowService {
         return payments.findByRestaurantId(restaurantId, pageable);
     }
 
+    @Transactional(readOnly = true)
+    public java.util.Map<UUID, String> findPlanCodesForPayments(
+            java.util.List<Payment> paymentPage
+    ) {
+        java.util.List<UUID> planIds = paymentPage.stream()
+                .map(Payment::getPlanId)
+                .distinct()
+                .toList();
+
+        return plans.findAllById(planIds).stream()
+                .collect(java.util.stream.Collectors.toMap(
+                        SubscriptionPlan::getId,
+                        SubscriptionPlan::getCode
+                ));
+    }
+
     @Transactional
     public Payment prepareGrowthCheckout(
             CheckoutRequest request,
