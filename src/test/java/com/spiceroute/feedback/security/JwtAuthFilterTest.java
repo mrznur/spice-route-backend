@@ -188,6 +188,7 @@ void consecutiveRefreshTokensForSameUserAreUnique() {
         when(restaurants.findById(restaurantId)).thenReturn(Optional.of(restaurant));
 
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/branches");
+        request.setServletPath("/api/branches");
         request.setCookies(new Cookie("accessToken", jwtService.createAccessToken(user)));
         MockHttpServletResponse response = new MockHttpServletResponse();
         MockFilterChain chain = new MockFilterChain();
@@ -213,6 +214,7 @@ void consecutiveRefreshTokensForSameUserAreUnique() {
         when(restaurants.findById(restaurantId)).thenReturn(Optional.of(restaurant));
 
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/auth/change-password");
+        request.setServletPath("/api/auth/change-password");
         request.setCookies(new Cookie("accessToken", jwtService.createAccessToken(user)));
         MockHttpServletResponse response = new MockHttpServletResponse();
         MockFilterChain chain = new MockFilterChain();
