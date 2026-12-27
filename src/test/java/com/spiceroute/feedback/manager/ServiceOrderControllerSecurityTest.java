@@ -156,7 +156,7 @@ class ServiceOrderControllerSecurityTest {
                             branchId, orderId))
                             .cookie(accessCookie(role))
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\\"status\\":\\"PREPARING\\"}"))
+                            .content("{\"status\":\"PREPARING\"}"))
                     .andExpect(status().isOk());
 
             mockMvc.perform(withCsrf(patch(
@@ -170,7 +170,7 @@ class ServiceOrderControllerSecurityTest {
                             branchId, orderId))
                             .cookie(accessCookie(role))
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\\"status\\":\\"COMPLETED\\"}"))
+                            .content("{\"status\":\"COMPLETED\"}"))
                     .andExpect(status().isOk());
         }
 
