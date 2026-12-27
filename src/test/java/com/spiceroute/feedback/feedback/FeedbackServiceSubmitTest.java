@@ -12,6 +12,9 @@ import com.spiceroute.feedback.domain.DiningSession;
 import com.spiceroute.feedback.domain.DiningSessionStatus;
 import com.spiceroute.feedback.domain.DiningOrder;
 import com.spiceroute.feedback.domain.OrderStatus;
+import com.spiceroute.feedback.domain.DiningBill;
+import com.spiceroute.feedback.domain.BillStatus;
+import com.spiceroute.feedback.dining.DiningBillRepository;
 import com.spiceroute.feedback.dining.DiningSessionRepository;
 import com.spiceroute.feedback.dining.DiningOrderRepository;
 import com.spiceroute.feedback.branch.BranchRepository;
@@ -42,6 +45,7 @@ class FeedbackServiceSubmitTest {
         private SlidingWindowRateLimiter limiter;
     private DiningSessionRepository sessions;
     private DiningOrderRepository orders;
+    private DiningBillRepository bills;
     private DiningSession session;
     private FeedbackSubmissionService service;
 
@@ -62,12 +66,13 @@ class FeedbackServiceSubmitTest {
         limiter = mock(SlidingWindowRateLimiter.class);
         sessions = mock(DiningSessionRepository.class);
         orders = mock(DiningOrderRepository.class);
+        bills = mock(DiningBillRepository.class);
 
         when(limiter.tryAcquire(anyString(), anyInt(), any(Duration.class)))
                 .thenReturn(true);
 
         service = new FeedbackSubmissionService(
-                feedbacks, tables, branches, restaurants, limiter, sessions, orders, 5, 60
+                feedbacks, tables, branches, restaurants, limiter, sessions, orders, bills, 5, 60
         );
 
         table = new DiningTable();
@@ -106,6 +111,11 @@ class FeedbackServiceSubmitTest {
         completedOrder.setStatus(OrderStatus.COMPLETED);
         when(orders.findAllByDiningSessionIdOrderByCreatedAtAsc(session.getId()))
                 .thenReturn(java.util.List.of(completedOrder));
+        DiningBill paidBill = new DiningBill();
+        paidBill.setId(UUID.randomUUID());
+        paidBill.setDiningSessionId(session.getId());
+        paidBill.setStatus(BillStatus.PAID);
+        when(bills.findByDiningSessionId(session.getId())).thenReturn(Optional.of(paidBill));
 
         when(feedbacks.save(any(Feedback.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));

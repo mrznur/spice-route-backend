@@ -10,6 +10,8 @@ import com.spiceroute.feedback.domain.DiningSessionStatus;
 import com.spiceroute.feedback.domain.OrderStatus;
 import com.spiceroute.feedback.dining.DiningSessionRepository;
 import com.spiceroute.feedback.dining.DiningOrderRepository;
+import com.spiceroute.feedback.dining.DiningBillRepository;
+import com.spiceroute.feedback.domain.BillStatus;
 import com.spiceroute.feedback.branch.BranchRepository;
 import com.spiceroute.feedback.table.DiningTableRepository;
 import com.spiceroute.feedback.feedback.FeedbackRepository;
@@ -36,6 +38,7 @@ public class FeedbackSubmissionService {
     private final SlidingWindowRateLimiter limiter;
     private final DiningSessionRepository sessions;
     private final DiningOrderRepository orders;
+    private final DiningBillRepository bills;
     private final int perTableLimit;
     private final int perIpLimit;
 
@@ -47,6 +50,7 @@ public class FeedbackSubmissionService {
             SlidingWindowRateLimiter limiter,
             DiningSessionRepository sessions,
             DiningOrderRepository orders,
+            DiningBillRepository bills,
             @Value("${app.rate-limit.per-table:5}") int perTableLimit,
             @Value("${app.rate-limit.per-ip:60}") int perIpLimit
     ) {
@@ -57,6 +61,7 @@ public class FeedbackSubmissionService {
         this.limiter = limiter;
         this.sessions = sessions;
         this.orders = orders;
+        this.bills = bills;
         this.perTableLimit = perTableLimit;
         this.perIpLimit = perIpLimit;
     }
@@ -141,6 +146,10 @@ public class FeedbackSubmissionService {
             throw new ApiException(HttpStatus.CONFLICT,
                     "Feedback is available after all orders in this visit are completed.");
         }
+        var bill = bills.findByDiningSessionId(session.getId())
+                .filter(value -> value.getStatus() == BillStatus.PAID)
+                .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT,
+                        "Please settle the full bill before submitting feedback."));
 
         String comment = blankToNull(req.comment());
         String name = blankToNull(req.customerName());
