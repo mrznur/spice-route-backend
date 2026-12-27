@@ -3,6 +3,7 @@ package com.spiceroute.feedback.auth;
 import com.spiceroute.feedback.common.ApiException;
 import com.spiceroute.feedback.domain.Restaurant;
 import com.spiceroute.feedback.domain.User;
+import com.spiceroute.feedback.domain.UserAvatar;
 import com.spiceroute.feedback.restaurant.RestaurantRepository;
 import com.spiceroute.feedback.security.CurrentUser;
 import org.springframework.http.HttpStatus;
@@ -21,10 +22,12 @@ public class UserProfileService {
 
     private final UserRepository users;
     private final RestaurantRepository restaurants;
+    private final UserAvatarRepository avatars;
 
-    public UserProfileService(UserRepository users, RestaurantRepository restaurants) {
+    public UserProfileService(UserRepository users, RestaurantRepository restaurants, UserAvatarRepository avatars) {
         this.users = users;
         this.restaurants = restaurants;
+        this.avatars = avatars;
     }
 
     @Transactional(readOnly = true)
@@ -37,7 +40,7 @@ public class UserProfileService {
         return new UserProfileResponse(
                 user.getId(), user.getName(), user.getEmail(), user.getRole(),
                 user.getRestaurantId(), user.isActive(), user.getCreatedAt(),
-                user.getPhone(), user.hasAvatar(), restaurantName,
+                user.getPhone(), avatars.existsById(user.getId()), restaurantName,
                 user.isEmailNotifications(), user.isPushNotifications(),
                 user.isWeeklyReports(), user.isMarketingEmails()
         );
@@ -84,8 +87,6 @@ public class UserProfileService {
             }
 
             User user = currentUser();
-            user.setAvatarData(bytes);
-            user.setAvatarMimeType(mimeType);
             String filename = file.getOriginalFilename();
             if (filename != null) {
                 filename = filename.replace('\\', '/');
@@ -93,8 +94,13 @@ public class UserProfileService {
                 filename = filename.replaceAll("[^A-Za-z0-9._-]", "_");
                 if (filename.length() > 255) filename = filename.substring(filename.length() - 255);
             }
-            user.setAvatarFilename(filename == null || filename.isBlank() ? "avatar" : filename);
-            user.setAvatarSize((long) bytes.length);
+            UserAvatar avatar = avatars.findById(user.getId())
+                    .orElseGet(() -> new UserAvatar(user.getId()));
+            avatar.setData(bytes);
+            avatar.setMimeType(mimeType);
+            avatar.setFilename(filename == null || filename.isBlank() ? "avatar" : filename);
+            avatar.setSize((long) bytes.length);
+            avatars.save(avatar);
         } catch (IOException ex) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Unable to read the uploaded image.");
         }
@@ -102,20 +108,17 @@ public class UserProfileService {
 
     @Transactional
     public void removeAvatar() {
-        User user = currentUser();
-        user.setAvatarData(null);
-        user.setAvatarMimeType(null);
-        user.setAvatarFilename(null);
-        user.setAvatarSize(null);
+        avatars.deleteById(CurrentUser.get().userId());
     }
 
     @Transactional(readOnly = true)
     public AvatarData getAvatar() {
-        User user = currentUser();
-        if (!user.hasAvatar() || user.getAvatarMimeType() == null) {
-            throw new ApiException(HttpStatus.NOT_FOUND, "No profile picture has been uploaded.");
-        }
-        return new AvatarData(user.getAvatarData(), user.getAvatarMimeType());
+        UserAvatar avatar = avatars.findById(CurrentUser.get().userId())
+                .orElseThrow(() -> new ApiException(
+                        HttpStatus.NOT_FOUND,
+                        "No profile picture has been uploaded."
+                ));
+        return new AvatarData(avatar.getData(), avatar.getMimeType());
     }
 
     private User currentUser() {

@@ -3,6 +3,7 @@ package com.spiceroute.feedback.auth;
 import com.spiceroute.feedback.domain.Restaurant;
 import com.spiceroute.feedback.domain.Role;
 import com.spiceroute.feedback.domain.User;
+import com.spiceroute.feedback.domain.UserAvatar;
 import com.spiceroute.feedback.restaurant.RestaurantRepository;
 import com.spiceroute.feedback.security.AuthPrincipal;
 import org.junit.jupiter.api.AfterEach;
@@ -34,6 +35,9 @@ class UserProfileServiceTest {
 
     @Mock
     private RestaurantRepository restaurants;
+
+    @Mock
+    private UserAvatarRepository avatars;
 
     @InjectMocks
     private UserProfileService service;
@@ -87,6 +91,7 @@ class UserProfileServiceTest {
         assertTrue(response.emailNotifications());
         assertFalse(response.pushNotifications());
         assertFalse(response.hasAvatar());
+        verify(avatars).existsById(USER_ID);
     }
 
     @Test
@@ -118,7 +123,7 @@ class UserProfileServiceTest {
                 com.spiceroute.feedback.common.ApiException.class,
                 () -> service.uploadAvatar(file)
         );
-        verify(user, never()).setAvatarData(any());
+        verify(avatars, never()).save(any(UserAvatar.class));
     }
 
     @Test
