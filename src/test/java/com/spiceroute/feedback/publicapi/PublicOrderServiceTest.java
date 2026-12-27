@@ -57,7 +57,6 @@ class PublicOrderServiceTest {
         when(session.getTableId()).thenReturn(tableId);
         when(sessions.findByPublicTokenAndStatus(TOKEN, DiningSessionStatus.OPEN.name()))
                 .thenReturn(Optional.of(session));
-        when(orders.findByDiningSessionId(sessionId)).thenReturn(Optional.empty());
 
         branch = new Branch();
         ReflectionTestUtils.setField(branch, "id", branchId);
