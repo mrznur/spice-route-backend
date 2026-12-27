@@ -14,7 +14,7 @@ public class ServiceOrderController {
     public ServiceOrderController(ServiceOrderService service) { this.service = service; }
 
     @GetMapping("/kitchen-orders")
-    @PreAuthorize("hasRole('KITCHEN_STAFF')")
+    @PreAuthorize("hasAnyRole('OWNER','MANAGER','KITCHEN_STAFF')")
     public List<KitchenTicketResponse> kitchen(@PathVariable UUID branchId) {
         return service.kitchenQueue(branchId);
     }
@@ -34,7 +34,7 @@ public class ServiceOrderController {
     }
 
     @GetMapping("/waiter-orders")
-    @PreAuthorize("hasRole('WAITER')")
+    @PreAuthorize("hasAnyRole('OWNER','MANAGER','WAITER')")
     public List<WaiterOrderResponse> waiter(@PathVariable UUID branchId) {
         return service.waiterQueue(branchId);
     }

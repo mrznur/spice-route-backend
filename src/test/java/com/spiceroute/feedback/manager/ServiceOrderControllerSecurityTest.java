@@ -124,16 +124,59 @@ class ServiceOrderControllerSecurityTest {
     }
 
     @Test
-    void ownerAndManagerCannotUseStaffOnlyQueues() throws Exception {
-        for (Role role : List.of(Role.OWNER, Role.MANAGER, Role.SUPER_ADMIN)) {
+    void ownerAndManagerCanReadBothOperationalQueuesButSuperAdminCannot() throws Exception {
+        when(service.kitchenQueue(branchId)).thenReturn(List.of());
+        when(service.waiterQueue(branchId)).thenReturn(List.of());
+
+        for (Role role : List.of(Role.OWNER, Role.MANAGER)) {
             mockMvc.perform(get("/api/branches/{branchId}/kitchen-orders", branchId)
                             .cookie(accessCookie(role)))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isOk());
             mockMvc.perform(get("/api/branches/{branchId}/waiter-orders", branchId)
                             .cookie(accessCookie(role)))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isOk());
         }
-        verifyNoInteractions(service);
+
+        mockMvc.perform(get("/api/branches/{branchId}/kitchen-orders", branchId)
+                        .cookie(accessCookie(Role.SUPER_ADMIN)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/branches/{branchId}/waiter-orders", branchId)
+                        .cookie(accessCookie(Role.SUPER_ADMIN)))
+                .andExpect(status().isForbidden());
+
+        verify(service, times(2)).kitchenQueue(branchId);
+        verify(service, times(2)).waiterQueue(branchId);
+    }
+
+    @Test
+    void ownerAndManagerCanManageKitchenAndServingStatuses() throws Exception {
+        for (Role role : List.of(Role.OWNER, Role.MANAGER)) {
+            mockMvc.perform(withCsrf(patch(
+                            "/api/branches/{branchId}/kitchen-orders/{orderId}/status",
+                            branchId, orderId))
+                            .cookie(accessCookie(role))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\\"status\\":\\"PREPARING\\"}"))
+                    .andExpect(status().isOk());
+
+            mockMvc.perform(withCsrf(patch(
+                            "/api/branches/{branchId}/kitchen-orders/{orderId}/items/{itemId}/ready",
+                            branchId, orderId, itemId))
+                            .cookie(accessCookie(role)))
+                    .andExpect(status().isOk());
+
+            mockMvc.perform(withCsrf(patch(
+                            "/api/branches/{branchId}/waiter-orders/{orderId}/status",
+                            branchId, orderId))
+                            .cookie(accessCookie(role))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\\"status\\":\\"COMPLETED\\"}"))
+                    .andExpect(status().isOk());
+        }
+
+        verify(service, times(2)).updateKitchenStatus(eq(branchId), eq(orderId), any());
+        verify(service, times(2)).markItemReady(branchId, orderId, itemId);
+        verify(service, times(2)).markServed(eq(branchId), eq(orderId), any());
     }
 
     @Test
