@@ -1,4 +1,4 @@
-name: Backend compile and role authorization validation
+name: Backend full test suite
 
 on:
   push:
@@ -8,18 +8,33 @@ on:
   pull_request:
     branches:
       - main
-    paths:
-      - "src/**"
-      - "pom.xml"
-      - "Dockerfile"
-      - ".github/workflows/backend-compile.yml"
 
 permissions:
   contents: read
 
+concurrency:
+  group: backend-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  compile:
+  test:
+    name: Backend full test suite
     runs-on: ubuntu-latest
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: feedback_tx_test
+          POSTGRES_USER: feedback
+          POSTGRES_PASSWORD: feedback
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U feedback -d feedback_tx_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -29,9 +44,7 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
-      - name: Package backend
-        run: mvn -B -DskipTests package
-      - name: Run kitchen, waiter and dining-payment authorization tests
-        run: mvn -B -Dtest=ServiceOrderControllerSecurityTest,StaffControllerSecurityTest,StaffServiceTest,ManagerControllerSecurityTest,BranchServiceTest,PublicOrderServiceTest,PublicDiningSessionServiceTest,DiningSessionManagementServiceTest,DiningSessionManagementControllerSecurityTest,OrderManagementServiceTest test
-
-# Trigger compile validation for the bill history endpoint.
+      - name: Run the complete Maven verification suite
+        env:
+          SPRING_PROFILES_ACTIVE: test
+        run: mvn -B -ntp verify
