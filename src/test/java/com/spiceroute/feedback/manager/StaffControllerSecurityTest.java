@@ -16,13 +16,15 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.mockito.Mockito.*;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @ActiveProfiles("test")
@@ -88,11 +90,54 @@ class StaffControllerSecurityTest {
         verify(staffService).list();
     }
 
+    private MockHttpServletRequestBuilder withCsrf(MockHttpServletRequestBuilder request) {
+        String token = UUID.randomUUID().toString();
+        return request.cookie(new Cookie("XSRF-TOKEN", token))
+                .header("X-XSRF-TOKEN", token);
+    }
+
     @Test
     void managerAndServiceStaffCannotListStaff() throws Exception {
         for (Role role : java.util.List.of(
                 Role.MANAGER, Role.WAITER, Role.KITCHEN_STAFF, Role.SUPER_ADMIN)) {
             mockMvc.perform(get("/api/staff").cookie(accessCookie(role)))
+                    .andExpect(status().isForbidden());
+        }
+
+        verifyNoInteractions(staffService);
+    }
+
+    @Test
+    void nonOwnersCannotCreateUpdateOrDeactivateStaff() throws Exception {
+        String validRequest = """
+                {
+                  "name": "Test Staff",
+                  "email": "staff@example.com",
+                  "password": "secure-pass-123",
+                  "role": "WAITER",
+                  "branchIds": ["%s"]
+                }
+                """.formatted(UUID.randomUUID());
+        UUID staffId = UUID.randomUUID();
+
+        for (Role role : java.util.List.of(
+                Role.MANAGER, Role.WAITER, Role.KITCHEN_STAFF, Role.SUPER_ADMIN)) {
+            Cookie access = accessCookie(role);
+
+            mockMvc.perform(withCsrf(post("/api/staff"))
+                            .cookie(access)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(validRequest))
+                    .andExpect(status().isForbidden());
+
+            mockMvc.perform(withCsrf(put("/api/staff/{id}", staffId))
+                            .cookie(access)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(validRequest))
+                    .andExpect(status().isForbidden());
+
+            mockMvc.perform(withCsrf(delete("/api/staff/{id}", staffId))
+                            .cookie(access))
                     .andExpect(status().isForbidden());
         }
 
