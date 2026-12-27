@@ -32,4 +32,4 @@ jobs:
       - name: Package backend
         run: mvn -B -DskipTests package
       - name: Run kitchen and waiter authorization tests
-        run: mvn -B -Dtest=ServiceOrderControllerSecurityTest,BranchServiceTest test
+        run: mvn -B -Dtest=ServiceOrderControllerSecurityTest,StaffControllerSecurityTest,ManagerControllerSecurityTest,BranchServiceTest test
