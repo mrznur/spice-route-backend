@@ -74,7 +74,8 @@ class AuthControllerTest {
                 "John Doe",
                 "john@example.com",
                 com.spiceroute.feedback.domain.Role.OWNER,
-                java.util.UUID.randomUUID()
+                java.util.UUID.randomUUID(),
+            false
         );
         AuthResponse authResponse = new AuthResponse(
                 "access-token",
@@ -107,7 +108,8 @@ class AuthControllerTest {
                 "John Doe",
                 "john@example.com",
                 com.spiceroute.feedback.domain.Role.OWNER,
-                java.util.UUID.randomUUID()
+                java.util.UUID.randomUUID(),
+            false
         );
         // No tokens for unverified owner
         AuthResponse authResponse = new AuthResponse(
@@ -171,7 +173,8 @@ class AuthControllerTest {
                 "John Doe",
                 "john@example.com",
                 com.spiceroute.feedback.domain.Role.OWNER,
-                java.util.UUID.randomUUID()
+                java.util.UUID.randomUUID(),
+            false
         );
         AuthResponse authResponse = new AuthResponse(
                 "access-token",
@@ -353,7 +356,8 @@ class AuthControllerTest {
                 "John Doe",
                 "john@example.com",
                 com.spiceroute.feedback.domain.Role.OWNER,
-                java.util.UUID.randomUUID()
+                java.util.UUID.randomUUID(),
+            false
         );
         AuthResponse authResponse = new AuthResponse(
                 "new-access-token",
@@ -429,7 +433,8 @@ void refreshWithInvalidTokenReturnsUnauthorizedAndClearsCookies() throws Excepti
                 "John Doe",
                 "john@example.com",
                 com.spiceroute.feedback.domain.Role.OWNER,
-                java.util.UUID.randomUUID()
+                java.util.UUID.randomUUID(),
+            false
         );
         AuthResponse authResponse = new AuthResponse(
                 "access-token",
@@ -462,7 +467,8 @@ void refreshWithInvalidTokenReturnsUnauthorizedAndClearsCookies() throws Excepti
                 "John Doe",
                 "john@example.com",
                 com.spiceroute.feedback.domain.Role.OWNER,
-                java.util.UUID.randomUUID()
+                java.util.UUID.randomUUID(),
+            false
         );
         AuthResponse authResponse = new AuthResponse(
                 "access-token",
@@ -489,7 +495,8 @@ void refreshWithInvalidTokenReturnsUnauthorizedAndClearsCookies() throws Excepti
                 "John Doe",
                 "john@example.com",
                 com.spiceroute.feedback.domain.Role.OWNER,
-                java.util.UUID.randomUUID()
+                java.util.UUID.randomUUID(),
+            false
         );
         AuthResponse authResponse = new AuthResponse(
                 "access-token",
