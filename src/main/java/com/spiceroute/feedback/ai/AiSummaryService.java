@@ -40,7 +40,7 @@ public class AiSummaryService {
      * Increment this whenever the report schema or prompt changes
      * in a way that should invalidate previously generated reports.
      */
-    private static final String REPORT_VERSION = "restaurant-report-v5-bounded-sample";
+    private static final String REPORT_VERSION = "restaurant-report-v6-evidence-backed-mentions";
 
     private final FeedbackRepository feedbacks;
     private final AiSummaryRepository summaries;
