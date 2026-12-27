@@ -82,7 +82,7 @@ class AuthServiceTest {
                 refreshTokens,
                 encoder,
                 jwt,
-                new SlidingWindowRateLimiter(),
+                mock(SlidingWindowRateLimiter.class),
                 revocationService,
                 subscriptionService,
                 emailService,

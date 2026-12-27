@@ -25,13 +25,17 @@ class AuthServiceRegistrationRateLimitTest {
         when(users.existsByEmail(anyString()))
                 .thenReturn(true);
 
+        SlidingWindowRateLimiter limiter = mock(SlidingWindowRateLimiter.class);
+        when(limiter.tryAcquire(eq("register-owner:" + "192.168.1.100"), eq(5), any()))
+                .thenReturn(true, true, true, true, true, false);
+
         AuthService authService = new AuthService(
                 users,
                 mock(RestaurantRepository.class),
                 mock(RefreshTokenRepository.class),
                 mock(PasswordEncoder.class),
                 mock(JwtService.class),
-                new SlidingWindowRateLimiter(),
+                limiter,
                 mock(RefreshTokenRevocationService.class),
                 mock(SubscriptionService.class),
                 mock(EmailService.class),

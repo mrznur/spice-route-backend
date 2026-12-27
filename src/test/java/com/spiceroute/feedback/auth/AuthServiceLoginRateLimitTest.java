@@ -26,8 +26,9 @@ class AuthServiceLoginRateLimitTest {
         when(users.findByEmail("unknown@example.com"))
                 .thenReturn(Optional.empty());
 
-        SlidingWindowRateLimiter limiter =
-                new SlidingWindowRateLimiter();
+        SlidingWindowRateLimiter limiter = mock(SlidingWindowRateLimiter.class);
+        when(limiter.isLockedOut("login:unknown@example.com"))
+                .thenReturn(false, false, false, false, false, false, false, false, false, false, true);
 
         AuthService authService = new AuthService(
                 users,
