@@ -578,4 +578,76 @@ void superAdminCanDeactivateBranchWithoutActiveTables() {
                 .existsByUserIdAndBranchId(userId, branchId);
     }
 
+    @Test
+    void waiterCanAccessAssignedActiveBranchForOperations() {
+        authenticate(Role.WAITER, restaurantA);
+        Branch activeBranch = branch("Assigned Branch");
+        when(branches.findByIdAndRestaurantId(branchId, restaurantA))
+                .thenReturn(Optional.of(activeBranch));
+        when(managerBranches.existsByUserIdAndBranchId(userId, branchId))
+                .thenReturn(true);
+
+        assertSame(activeBranch, service.requireAccessible(branchId));
+        verify(managerBranches).existsByUserIdAndBranchId(userId, branchId);
+    }
+
+    @Test
+    void kitchenStaffCanAccessAssignedActiveBranchForOperations() {
+        authenticate(Role.KITCHEN_STAFF, restaurantA);
+        Branch activeBranch = branch("Assigned Branch");
+        when(branches.findByIdAndRestaurantId(branchId, restaurantA))
+                .thenReturn(Optional.of(activeBranch));
+        when(managerBranches.existsByUserIdAndBranchId(userId, branchId))
+                .thenReturn(true);
+
+        assertSame(activeBranch, service.requireAccessible(branchId));
+        verify(managerBranches).existsByUserIdAndBranchId(userId, branchId);
+    }
+
+    @Test
+    void waiterCannotAccessUnassignedBranchForOperations() {
+        authenticate(Role.WAITER, restaurantA);
+        Branch activeBranch = branch("Unassigned Branch");
+        when(branches.findByIdAndRestaurantId(branchId, restaurantA))
+                .thenReturn(Optional.of(activeBranch));
+        when(managerBranches.existsByUserIdAndBranchId(userId, branchId))
+                .thenReturn(false);
+
+        assertThrows(ApiException.class, () -> service.requireAccessible(branchId));
+        verify(managerBranches).existsByUserIdAndBranchId(userId, branchId);
+    }
+
+    @Test
+    void kitchenStaffCannotAccessUnassignedBranchForOperations() {
+        authenticate(Role.KITCHEN_STAFF, restaurantA);
+        Branch activeBranch = branch("Unassigned Branch");
+        when(branches.findByIdAndRestaurantId(branchId, restaurantA))
+                .thenReturn(Optional.of(activeBranch));
+        when(managerBranches.existsByUserIdAndBranchId(userId, branchId))
+                .thenReturn(false);
+
+        assertThrows(ApiException.class, () -> service.requireAccessible(branchId));
+        verify(managerBranches).existsByUserIdAndBranchId(userId, branchId);
+    }
+
+    @Test
+    void waiterCannotAccessForeignBranchForOperations() {
+        authenticate(Role.WAITER, restaurantA);
+        when(branches.findByIdAndRestaurantId(branchId, restaurantA))
+                .thenReturn(Optional.empty());
+
+        assertThrows(ApiException.class, () -> service.requireAccessible(branchId));
+        verify(managerBranches, never()).existsByUserIdAndBranchId(userId, branchId);
+    }
+
+    @Test
+    void kitchenStaffCannotAccessForeignBranchForOperations() {
+        authenticate(Role.KITCHEN_STAFF, restaurantA);
+        when(branches.findByIdAndRestaurantId(branchId, restaurantA))
+                .thenReturn(Optional.empty());
+
+        assertThrows(ApiException.class, () -> service.requireAccessible(branchId));
+        verify(managerBranches, never()).existsByUserIdAndBranchId(userId, branchId);
+    }
+
 }
