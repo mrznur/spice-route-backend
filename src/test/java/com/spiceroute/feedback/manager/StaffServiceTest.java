@@ -4,6 +4,7 @@ import com.spiceroute.feedback.auth.RefreshTokenRepository;
 import com.spiceroute.feedback.auth.UserRepository;
 import com.spiceroute.feedback.branch.BranchRepository;
 import com.spiceroute.feedback.common.ApiException;
+import com.spiceroute.feedback.domain.Branch;
 import com.spiceroute.feedback.domain.Role;
 import com.spiceroute.feedback.domain.User;
 import com.spiceroute.feedback.security.AuthPrincipal;
@@ -54,6 +55,42 @@ class StaffServiceTest {
     @AfterEach
     void clearSecurityContext() {
         SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void ownerCreatedStaffMustChangeTemporaryPassword() {
+        UUID branchId = UUID.randomUUID();
+        Branch branch = new Branch();
+        org.springframework.test.util.ReflectionTestUtils.setField(branch, "id", branchId);
+        branch.setName("Main Branch");
+        branch.setRestaurantId(restaurantId);
+        branch.setActive(true);
+
+        StaffRequest request = new StaffRequest(
+                "Kitchen Staff", "kitchen@example.com", "temporary123",
+                StaffRequest.RoleType.KITCHEN_STAFF, List.of(branchId));
+
+        when(users.existsByEmail("kitchen@example.com")).thenReturn(false);
+        when(branches.countByRestaurantIdAndIdInAndActiveTrue(
+                restaurantId, java.util.Set.of(branchId))).thenReturn(1L);
+        when(encoder.encode("temporary123")).thenReturn("encoded-temporary");
+        when(users.save(any(User.class))).thenAnswer(invocation -> {
+            User created = invocation.getArgument(0);
+            org.springframework.test.util.ReflectionTestUtils.setField(created, "id", userId);
+            return created;
+        });
+        when(branches.findByRestaurantIdAndIdInOrderByNameAsc(
+                restaurantId, java.util.Set.of(branchId))).thenReturn(List.of(branch));
+
+        StaffResponse response = service.create(request);
+
+        assertEquals("KITCHEN_STAFF", response.role());
+        verify(users).save(argThat(created ->
+                created.getRole() == Role.KITCHEN_STAFF
+                        && created.isMustChangePassword()
+                        && "encoded-temporary".equals(created.getPasswordHash())
+        ));
+        verify(assignments).saveAll(anyList());
     }
 
     @Test
