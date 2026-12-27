@@ -136,6 +136,6 @@ class UserProfileServiceTest {
                 com.spiceroute.feedback.common.ApiException.class,
                 () -> service.uploadAvatar(file)
         );
-        verify(user, never()).setAvatarData(any());
+        verify(avatars, never()).save(any(UserAvatar.class));
     }
 }
