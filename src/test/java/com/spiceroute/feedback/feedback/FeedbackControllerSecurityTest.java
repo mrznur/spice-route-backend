@@ -178,7 +178,11 @@ class FeedbackControllerSecurityTest {
         String requestBody = """
                 {
                     "qrToken": "test-qr-token",
+                    "sessionToken": "test-session-token",
                     "rating": 5,
+                    "foodRating": 5,
+                    "serviceRating": 5,
+                    "ambienceRating": 5,
                     "comment": "Great food",
                     "customerName": "Test Customer",
                     "customerPhone": "+8801712345678",
@@ -202,7 +206,14 @@ class FeedbackControllerSecurityTest {
                         "Test Customer",
                         "+8801712345678",
                         "en",
-                        false
+                        false,
+                        "test-session-token",
+                        5,
+                        null,
+                        5,
+                        null,
+                        5,
+                        null
                 )
         );
     }
