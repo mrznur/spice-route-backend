@@ -152,10 +152,10 @@ public class AdminPaymentReviewService {
                 ));
 
         String purchasedPlanCode = payment.getPlanId() == null
-                ? null
+                ? "UNKNOWN"
                 : plans.findById(payment.getPlanId())
                         .map(plan -> plan.getCode())
-                        .orElse(null);
+                        .orElse("UNKNOWN");
 
         return AdminPaymentReviewResponse.from(
                 payment,
