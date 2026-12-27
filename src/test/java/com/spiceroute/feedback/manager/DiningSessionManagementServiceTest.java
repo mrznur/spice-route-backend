@@ -11,7 +11,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -58,13 +57,7 @@ class DiningSessionManagementServiceTest {
         when(bills.findByIdForUpdate(billId)).thenReturn(Optional.of(bill));
         when(cashSettlements.findByBillId(billId)).thenReturn(Optional.empty());
         when(cashSettlements.saveAndFlush(any(CashBillSettlement.class)))
-                .thenAnswer(invocation -> {
-                    CashBillSettlement value = invocation.getArgument(0);
-                    if (value.getRecordedAt() == null) {
-                        value.setRecordedAt(Instant.now());
-                    }
-                    return value;
-                });
+                .thenAnswer(invocation -> invocation.getArgument(0));
     }
 
     @Test
@@ -96,7 +89,6 @@ class DiningSessionManagementServiceTest {
         existing.setAmountBdt(new BigDecimal("1250.00"));
         existing.setCurrency("BDT");
         existing.setRecordedByUserId(managerId);
-        existing.setRecordedAt(Instant.now());
         when(cashSettlements.findByBillId(billId)).thenReturn(Optional.of(existing));
         bill.setStatus(BillStatus.PAID);
 
