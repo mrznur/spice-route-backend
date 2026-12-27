@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import jakarta.persistence.LockModeType;
 import java.util.Optional;
+import java.util.Collection;
 import java.util.UUID;
 public interface OrderPaymentRepository extends JpaRepository<OrderPayment,UUID> {
  Optional<OrderPayment> findByMerchantTransactionId(String transactionId);
@@ -16,4 +17,5 @@ public interface OrderPaymentRepository extends JpaRepository<OrderPayment,UUID>
  Optional<OrderPayment> findByBillIdAndIdempotencyKey(UUID billId,String key);
  Optional<OrderPayment> findFirstByBillIdAndStatusOrderByCreatedAtDesc(UUID billId, OrderPaymentStatus status);
  Optional<OrderPayment> findFirstByBillIdOrderByCreatedAtDesc(UUID billId);
+ boolean existsByBillIdAndStatusIn(UUID billId, Collection<OrderPaymentStatus> statuses);
 }
