@@ -299,7 +299,8 @@ class FeedbackServiceAuthorizationTest {
                 () -> service.stats(branchB)
         );
 
-        verify(feedbacks, never()).count(org.mockito.ArgumentMatchers.<org.springframework.data.jpa.domain.Specification<com.spiceroute.feedback.domain.Feedback>>any());
+        verify(feedbacks, never()).aggregateRatingStats(any(), any(), anyBoolean());
+        verify(feedbacks, never()).aggregateRatingStatsForBranches(any(), any(), anySet());
     }
 
     @Test
@@ -314,7 +315,8 @@ class FeedbackServiceAuthorizationTest {
                 () -> service.stats(branchB)
         );
 
-        verify(feedbacks, never()).count(org.mockito.ArgumentMatchers.<org.springframework.data.jpa.domain.Specification<com.spiceroute.feedback.domain.Feedback>>any());
+        verify(feedbacks, never()).aggregateRatingStats(any(), any(), anyBoolean());
+        verify(feedbacks, never()).aggregateRatingStatsForBranches(any(), any(), anySet());
     }
 
     @Test
@@ -324,13 +326,12 @@ class FeedbackServiceAuthorizationTest {
         when(managerBranches.findByUserId(userId))
                 .thenReturn(List.of());
 
-        when(feedbacks.count(org.mockito.ArgumentMatchers.<org.springframework.data.jpa.domain.Specification<com.spiceroute.feedback.domain.Feedback>>any())).thenReturn(0L);
-
         FeedbackStatsResponse response = service.stats(null);
 
         assertEquals(0, response.totalFeedback());
         assertNull(response.averageRating());
-        verify(feedbacks, times(5)).count(org.mockito.ArgumentMatchers.<org.springframework.data.jpa.domain.Specification<com.spiceroute.feedback.domain.Feedback>>any());
+        verify(feedbacks, never()).aggregateRatingStats(any(), any(), anyBoolean());
+        verify(feedbacks, never()).aggregateRatingStatsForBranches(any(), any(), anySet());
     }
 
     @Test
@@ -385,14 +386,16 @@ class FeedbackServiceAuthorizationTest {
         authenticate(Role.SUPER_ADMIN, null);
 
         // SUPER_ADMIN skips branch validation entirely, so no branch lookup occurs
-        when(feedbacks.count(org.mockito.ArgumentMatchers.<org.springframework.data.jpa.domain.Specification<com.spiceroute.feedback.domain.Feedback>>any())).thenReturn(0L);
+        when(feedbacks.aggregateRatingStats(null, branchB, true))
+                .thenReturn(new Object[]{0L, null, 0L, 0L, 0L, 0L, 0L});
 
         FeedbackStatsResponse response = service.stats(branchB);
 
         assertNotNull(response);
         assertEquals(0, response.totalFeedback());
 
-        verify(feedbacks, times(5)).count(org.mockito.ArgumentMatchers.<org.springframework.data.jpa.domain.Specification<com.spiceroute.feedback.domain.Feedback>>any());
+        verify(feedbacks).aggregateRatingStats(null, branchB, true);
+        verify(feedbacks, never()).aggregateRatingStatsForBranches(any(), any(), anySet());
         verify(branches, never()).findById(any());
         verify(managerBranches, never()).findByUserId(any());
     }
