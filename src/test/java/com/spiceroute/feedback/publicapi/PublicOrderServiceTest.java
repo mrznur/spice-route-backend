@@ -55,7 +55,7 @@ class PublicOrderServiceTest {
         when(session.getRestaurantId()).thenReturn(restaurantId);
         when(session.getBranchId()).thenReturn(branchId);
         when(session.getTableId()).thenReturn(tableId);
-        when(sessions.findByPublicTokenAndStatus(TOKEN, DiningSessionStatus.OPEN.name()))
+        when(sessions.findOpenByPublicTokenForUpdate(TOKEN, DiningSessionStatus.OPEN.name()))
                 .thenReturn(Optional.of(session));
 
         branch = new Branch();
@@ -88,6 +88,20 @@ class PublicOrderServiceTest {
     private PlaceOrderRequest request() {
         return new PlaceOrderRequest(
                 List.of(new PlaceOrderRequest.Item(itemId, 2, "Less spicy")), null);
+    }
+
+    @Test
+    void closedOrInvalidSessionCannotCreateAnotherOrder() {
+        when(sessions.findOpenByPublicTokenForUpdate(TOKEN, DiningSessionStatus.OPEN.name()))
+                .thenReturn(Optional.empty());
+
+        ApiException exception = assertThrows(
+                ApiException.class, () -> service.placeOrder(TOKEN, request()));
+
+        assertEquals(410, exception.getStatus().value());
+        verify(branches, never()).findById(any());
+        verifyNoInteractions(orders, orderItems, bills, payments,
+                menuItems, menuCategories, menuOverrides);
     }
 
     @Test

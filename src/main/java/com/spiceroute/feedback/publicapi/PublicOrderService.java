@@ -170,7 +170,7 @@ public class PublicOrderService {
 
  @Transactional(readOnly=true)
  public String getPaymentQrToken(String transactionId){return payments.findByMerchantTransactionId(transactionId).map(OrderPayment::getQrToken).orElse(null);}
- private DiningSession requireOpenSession(String token){return sessions.findByPublicTokenAndStatus(token,DiningSessionStatus.OPEN.name()).orElseThrow(()->new ApiException(HttpStatus.GONE,"This dining session is closed or invalid."));}
+ private DiningSession requireOpenSession(String token){return sessions.findOpenByPublicTokenForUpdate(token,DiningSessionStatus.OPEN.name()).orElseThrow(()->new ApiException(HttpStatus.GONE,"This dining session is closed or invalid."));}
  private DiningSession requireSession(String token){return sessions.findByPublicToken(token).orElseThrow(()->new ApiException(HttpStatus.NOT_FOUND,"Dining session not found."));}
  private void reconcilePendingPayment(OrderPayment payment){
   var query=gateway.queryTransaction(payment.getMerchantTransactionId());
