@@ -66,6 +66,42 @@ public interface FeedbackRepository
             @Param("toTime") Instant toTime
     );
 
+
+    @Query("""
+            SELECT COUNT(f), AVG(f.rating),
+                   COALESCE(SUM(CASE WHEN f.rating = 5 THEN 1 ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN f.rating = 4 THEN 1 ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN f.rating = 3 THEN 1 ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN f.rating = 2 THEN 1 ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN f.rating = 1 THEN 1 ELSE 0 END), 0)
+            FROM Feedback f
+            WHERE (:platformWide = true OR f.restaurantId = :restaurantId)
+              AND (:branchId IS NULL OR f.branchId = :branchId)
+            """)
+    Object[] aggregateRatingStats(
+            @Param("restaurantId") UUID restaurantId,
+            @Param("branchId") UUID branchId,
+            @Param("platformWide") boolean platformWide
+    );
+
+    @Query("""
+            SELECT COUNT(f), AVG(f.rating),
+                   COALESCE(SUM(CASE WHEN f.rating = 5 THEN 1 ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN f.rating = 4 THEN 1 ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN f.rating = 3 THEN 1 ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN f.rating = 2 THEN 1 ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN f.rating = 1 THEN 1 ELSE 0 END), 0)
+            FROM Feedback f
+            WHERE f.restaurantId = :restaurantId
+              AND (:branchId IS NULL OR f.branchId = :branchId)
+              AND f.branchId IN :allowedBranchIds
+            """)
+    Object[] aggregateRatingStatsForBranches(
+            @Param("restaurantId") UUID restaurantId,
+            @Param("branchId") UUID branchId,
+            @Param("allowedBranchIds") java.util.Set<UUID> allowedBranchIds
+    );
+
     boolean existsByDiningSessionId(UUID diningSessionId);
 
     long countByRestaurantId(UUID restaurantId);
