@@ -59,18 +59,12 @@ public class AiSummaryResultMapper {
 
             safe.set(
                     "praises",
-                    mapper.valueToTree(parseFindings(
-                            root.path("praises"),
-                            sourceComments
-                    ))
+                    mapper.valueToTree(parseFindings(root.path("praises"), sourceComments, true))
             );
 
             safe.set(
                     "complaints",
-                    mapper.valueToTree(parseComplaints(
-                            root.path("complaints"),
-                            sourceComments
-                    ))
+                    mapper.valueToTree(parseComplaints(root.path("complaints"), sourceComments, true))
             );
 
             safe.set(
@@ -82,10 +76,7 @@ public class AiSummaryResultMapper {
 
             safe.set(
                     "categoryInsights",
-                    mapper.valueToTree(parseCategoryInsights(
-                            root.path("categoryInsights"),
-                            sourceComments
-                    ))
+                    mapper.valueToTree(parseCategoryInsights(root.path("categoryInsights"), sourceComments, true))
             );
 
             safe.set(
@@ -147,7 +138,8 @@ public class AiSummaryResultMapper {
 
     private List<AiSummaryResponse.Finding> parseFindings(
             JsonNode array,
-            List<String> sourceComments
+            List<String> sourceComments,
+            boolean useSupportingIds
     ) {
         List<AiSummaryResponse.Finding> findings = new ArrayList<>();
 
@@ -171,7 +163,7 @@ public class AiSummaryResultMapper {
 
             findings.add(new AiSummaryResponse.Finding(
                     finding,
-                    safeMentionCount(node, sourceComments.size()),
+                    mentionCount(node, sourceComments.size(), useSupportingIds),
                     parseExamples(node.path("examples"), sourceSet)
             ));
         });
@@ -181,7 +173,8 @@ public class AiSummaryResultMapper {
 
     private List<AiSummaryResponse.ComplaintFinding> parseComplaints(
             JsonNode array,
-            List<String> sourceComments
+            List<String> sourceComments,
+            boolean useSupportingIds
     ) {
         List<AiSummaryResponse.ComplaintFinding> findings =
                 new ArrayList<>();
@@ -212,7 +205,7 @@ public class AiSummaryResultMapper {
 
             findings.add(new AiSummaryResponse.ComplaintFinding(
                     finding,
-                    safeMentionCount(node, sourceComments.size()),
+                    mentionCount(node, sourceComments.size(), useSupportingIds),
                     parseExamples(node.path("examples"), sourceSet),
                     severity
             ));
@@ -261,16 +254,14 @@ public class AiSummaryResultMapper {
 
     private AiSummaryResponse.CategoryInsights parseCategoryInsights(
             JsonNode node,
-            List<String> sourceComments
+            List<String> sourceComments,
+            boolean useSupportingIds
     ) {
         return new AiSummaryResponse.CategoryInsights(
-                parseFindings(node.path("foodAndMenu"), sourceComments),
-                parseFindings(node.path("service"), sourceComments),
-                parseFindings(node.path("pricingAndValue"), sourceComments),
-                parseFindings(
-                        node.path("ambienceAndCleanliness"),
-                        sourceComments
-                )
+                parseFindings(node.path("foodAndMenu"), sourceComments, useSupportingIds),
+                parseFindings(node.path("service"), sourceComments, useSupportingIds),
+                parseFindings(node.path("pricingAndValue"), sourceComments, useSupportingIds),
+                parseFindings(node.path("ambienceAndCleanliness"), sourceComments, useSupportingIds)
         );
     }
 
@@ -417,16 +408,43 @@ public class AiSummaryResultMapper {
         return sourceSet;
     }
 
-    private int safeMentionCount(
+    private int mentionCount(
             JsonNode node,
-            int sourceCommentCount
+            int sourceCommentCount,
+            boolean useSupportingIds
     ) {
-        int count = node.path("mentionCount").asInt(0);
+        if (!useSupportingIds) {
+            int count = node.path("mentionCount").asInt(0);
+            return Math.max(0, Math.min(count, sourceCommentCount));
+        }
 
-        return Math.max(
-                0,
-                Math.min(count, sourceCommentCount)
-        );
+        JsonNode ids = node.path("supportingCommentIds");
+        if (!ids.isArray()) {
+            return 0;
+        }
+
+        Set<Integer> validIds = new HashSet<>();
+        ids.forEach(value -> {
+            if (!value.isTextual()) {
+                return;
+            }
+
+            String id = value.asText().trim();
+            if (!id.matches("C[1-9][0-9]*")) {
+                return;
+            }
+
+            try {
+                int index = Integer.parseInt(id.substring(1));
+                if (index <= sourceCommentCount) {
+                    validIds.add(index);
+                }
+            } catch (NumberFormatException ignored) {
+                // Ignore malformed IDs supplied by the model.
+            }
+        });
+
+        return validIds.size();
     }
 
     private String safeText(String value) {
@@ -493,8 +511,8 @@ public class AiSummaryResultMapper {
                     summary.getCreatedAt(),
 
                     sentiment,
-                    parseFindings(root.path("praises"), sourceComments),
-                    parseComplaints(root.path("complaints"), sourceComments),
+                    parseFindings(root.path("praises"), sourceComments, false),
+                    parseComplaints(root.path("complaints"), sourceComments, false),
                     parseTextList(root.path("recurringIssues")),
                     parseTextList(root.path("suggestions")),
 
@@ -504,10 +522,7 @@ public class AiSummaryResultMapper {
 
                     parseRootCauses(root.path("rootCauseAnalysis")),
 
-                    parseCategoryInsights(
-                            root.path("categoryInsights"),
-                            sourceComments
-                    ),
+                    parseCategoryInsights(root.path("categoryInsights"), sourceComments, false),
 
                     parseActionPlan(root.path("actionPlan")),
 

@@ -71,7 +71,7 @@ final class AiPromptBuilder {
                   "praises": [
                     {
                       "finding": "Specific positive finding",
-                      "mentionCount": 0,
+                      "supportingCommentIds": ["C1", "C2"],
                       "examples": ["Exact customer quote"]
                     }
                   ],
@@ -79,7 +79,7 @@ final class AiPromptBuilder {
                   "complaints": [
                     {
                       "finding": "Specific customer complaint",
-                      "mentionCount": 0,
+                      "supportingCommentIds": ["C1", "C2"],
                       "examples": ["Exact customer quote"],
                       "severity": "low | medium | high"
                     }
@@ -99,28 +99,28 @@ final class AiPromptBuilder {
                     "foodAndMenu": [
                       {
                         "finding": "Food or menu observation",
-                        "mentionCount": 0,
+                        "supportingCommentIds": ["C1", "C2"],
                         "examples": ["Exact customer quote"]
                       }
                     ],
                     "service": [
                       {
                         "finding": "Service observation",
-                        "mentionCount": 0,
+                        "supportingCommentIds": ["C1", "C2"],
                         "examples": ["Exact customer quote"]
                       }
                     ],
                     "pricingAndValue": [
                       {
                         "finding": "Pricing or perceived value observation",
-                        "mentionCount": 0,
+                        "supportingCommentIds": ["C1", "C2"],
                         "examples": ["Exact customer quote"]
                       }
                     ],
                     "ambienceAndCleanliness": [
                       {
                         "finding": "Environment or cleanliness observation",
-                        "mentionCount": 0,
+                        "supportingCommentIds": ["C1", "C2"],
                         "examples": ["Exact customer quote"]
                       }
                     ]
@@ -177,8 +177,10 @@ final class AiPromptBuilder {
                 2. FINDINGS AND MENTION COUNTS
 
                 - Identify distinct, meaningful feedback patterns.
-                - Count distinct comments supporting each finding.
-                - Count a comment only once for the same finding.
+                - Return supportingCommentIds containing only supplied comment IDs (for example C1, C2).
+                - Include each distinct supporting comment ID once per finding.
+                - Never invent IDs or estimate a numeric mention count.
+                - Do not include an ID unless its comment supports the finding.
                 - A comment may support multiple genuinely different
                   findings.
                 - Do not inflate counts by repeating the same observation.
@@ -317,7 +319,7 @@ final class AiPromptBuilder {
                 - Use an empty string when the executive overview
                   cannot be meaningfully produced.
                 - Never output null values.
-                - Use integer mention counts.
+                - Use only valid supplied comment IDs in supportingCommentIds.
                 - Use only the permitted enum values.
                 - Ensure the output is syntactically valid JSON.
                 """);
@@ -327,8 +329,9 @@ final class AiPromptBuilder {
                 .append(" comments):\n");
 
         for (int i = 0; i < strippedComments.size(); i++) {
-            sb.append(i + 1)
-                    .append(". ")
+            sb.append("C")
+                    .append(i + 1)
+                    .append(": ")
                     .append(strippedComments.get(i))
                     .append("\n");
         }

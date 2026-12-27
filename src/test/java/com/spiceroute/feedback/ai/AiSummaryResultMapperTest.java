@@ -9,7 +9,7 @@ class AiSummaryResultMapperTest {
     private final AiSummaryResultMapper mapper = new AiSummaryResultMapper();
 
     @Test
-    void sanitizesPiiAndClampsUnsupportedMentionCounts() {
+    void derivesMentionCountsOnlyFromValidDistinctCommentIds() {
         String result = mapper.sanitizeResult("""
                 {
                   "overallSentiment": "POSITIVE",
@@ -17,6 +17,7 @@ class AiSummaryResultMapperTest {
                   "praises": [{
                     "finding": "My name is John Doe",
                     "mentionCount": 99,
+                    "supportingCommentIds": ["C1", "C2", "C2", "C99", "invalid"],
                     "examples": ["The food was excellent.", "Invented evidence"]
                   }],
                   "complaints": [],
@@ -30,6 +31,7 @@ class AiSummaryResultMapperTest {
         assertFalse(result.contains("John Doe"));
         assertFalse(result.contains("customer@example.com"));
         assertTrue(result.contains("\"mentionCount\":2"));
+        assertFalse(result.contains("\"mentionCount\":99"));
         assertTrue(result.contains("The food was excellent."));
         assertFalse(result.contains("Invented evidence"));
     }
