@@ -98,6 +98,12 @@ public class FeedbackController {
         return list(branchId, tableId, minRating, maxRating, language, null, from, to, page, size);
     }
 
+    // Compatibility overload for existing internal callers.
+    public FeedbackPageResponse list(UUID branchId, UUID tableId, Short minRating,
+            Short maxRating, String language, LocalDate from, LocalDate to, int page, int size) {
+        return list(branchId, tableId, minRating, maxRating, language, null, from, to, page, size);
+    }
+
     /** Authenticated — summary stats for performance/dashboard pages. */
     @GetMapping("/feedback/stats")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','OWNER','MANAGER')")
