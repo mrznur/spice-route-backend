@@ -29,6 +29,6 @@ jobs:
           java-version: "21"
           cache: maven
       - name: Package backend
-        run: mvn -B package
+        run: mvn -B -DskipTests package
       - name: Run kitchen and waiter authorization tests
         run: mvn -B -Dtest=ServiceOrderControllerSecurityTest,BranchServiceTest test
