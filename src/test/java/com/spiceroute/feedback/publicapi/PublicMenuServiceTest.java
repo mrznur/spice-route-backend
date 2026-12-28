@@ -154,6 +154,62 @@ class PublicMenuServiceTest {
         assertEquals(new BigDecimal("320.00"), item.getPrice());
     }
 
+
+    @Test
+    void showsBranchPopularityAndMenuBasedPairings() {
+        MenuCategory drinks = new MenuCategory();
+        UUID drinksCategoryId = UUID.randomUUID();
+        ReflectionTestUtils.setField(drinks, "id", drinksCategoryId);
+        drinks.setRestaurantId(restaurantId);
+        drinks.setName("Drinks");
+        drinks.setActive(true);
+
+        MenuItem biryani = menuItem("Chicken Biryani", new BigDecimal("320.00"), true);
+        MenuItem borhani = menuItem("Borhani", new BigDecimal("90.00"), true);
+        ReflectionTestUtils.setField(borhani, "categoryId", drinksCategoryId);
+
+        when(categories.findByRestaurantIdAndActiveTrueOrderBySortOrderAscNameAsc(restaurantId))
+                .thenReturn(List.of(category(), drinks));
+        when(items.findByRestaurantIdAndCategoryIdAndActiveTrueOrderBySortOrderAscNameAsc(
+                restaurantId, categoryId)).thenReturn(List.of(biryani));
+        when(items.findByRestaurantIdAndCategoryIdAndActiveTrueOrderBySortOrderAscNameAsc(
+                restaurantId, drinksCategoryId)).thenReturn(List.of(borhani));
+        when(overrides.findByBranchIdAndMenuItemIdIn(eq(branchId), anyCollection()))
+                .thenReturn(List.of());
+        when(orderItems.findBranchItemSales(eq(restaurantId), eq(branchId), any()))
+                .thenReturn(List.<Object[]>of(new Object[]{biryani.getId(), 8L}));
+        when(orderItems.findRestaurantItemSales(eq(restaurantId), any()))
+                .thenReturn(List.<Object[]>of(new Object[]{biryani.getId(), 8L}));
+
+        PublicMenuResponse response = service.getMenu(qrToken);
+        PublicMenuItem recommended = response.categories().get(0).items().get(0);
+
+        assertEquals("Popular here", recommended.popularityLabel());
+        assertEquals(1, recommended.recommendations().size());
+        assertEquals("Borhani", recommended.recommendations().get(0).name());
+        assertEquals("Pairs well with this", recommended.recommendations().get(0).label());
+    }
+
+    @Test
+    void usesRestaurantPopularityWhenBranchHasInsufficientSales() {
+        MenuItem item = menuItem("Chicken Biryani", new BigDecimal("320.00"), true);
+        when(categories.findByRestaurantIdAndActiveTrueOrderBySortOrderAscNameAsc(restaurantId))
+                .thenReturn(List.of(category()));
+        when(items.findByRestaurantIdAndCategoryIdAndActiveTrueOrderBySortOrderAscNameAsc(
+                restaurantId, categoryId)).thenReturn(List.of(item));
+        when(overrides.findByBranchIdAndMenuItemIdIn(eq(branchId), anyCollection()))
+                .thenReturn(List.of());
+        when(orderItems.findBranchItemSales(eq(restaurantId), eq(branchId), any()))
+                .thenReturn(List.of());
+        when(orderItems.findRestaurantItemSales(eq(restaurantId), any()))
+                .thenReturn(List.<Object[]>of(new Object[]{item.getId(), 7L}));
+
+        PublicMenuResponse response = service.getMenu(qrToken);
+
+        assertEquals("Popular across our branches",
+                response.categories().get(0).items().get(0).popularityLabel());
+    }
+
     @Test
     void inactiveOrUnknownQrDoesNotExposeMenu() {
         when(tables.findByQrToken(qrToken)).thenReturn(Optional.empty());
