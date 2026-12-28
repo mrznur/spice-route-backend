@@ -205,12 +205,14 @@ public class PublicMenuService {
             return FoodGroup.DESSERT;
         }
         if (containsAny(text, "side", "fries", "french fry", "salad", "soup", "naan",
-                "bread", "raita", "wedges", "chips", "mashed potato")) {
+                "bread", "raita", "wedges", "chips", "mashed potato", "appetizer",
+                "starter", "snack", "side")) {
             return FoodGroup.SIDE;
         }
-        if (containsAny(text, "main", "biryani", "biriyani", "rice", "khichuri", "curry",
+        if (containsAny(text, "main", "heavy", "meal", "entree", "biryani", "biriyani", "kacchi", "tehari",
+                "polao", "pulao", "rice", "khichuri", "curry", "bhuna",
                 "pizza", "burger", "pasta", "steak", "kebab", "platter", "fried chicken",
-                "sandwich", "noodles", "roast", "meal")) {
+                "sandwich", "noodles", "roast", "grill", "tandoori")) {
             return FoodGroup.MAIN;
         }
         return FoodGroup.UNKNOWN;
