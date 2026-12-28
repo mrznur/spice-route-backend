@@ -39,7 +39,7 @@ app:
   jwt:
     secret: test-only-secret-key-that-is-at-least-32-bytes-long
     access-minutes: 15
-    refresh-days: 7
+    refresh-hours: 4
 
   ai:
     daily-limit: ${AI_DAILY_LIMIT:20}

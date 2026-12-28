@@ -80,7 +80,7 @@ app:
   jwt:
     secret: ${JWT_SECRET:dev-only-secret-change-me-dev-only-secret-change-me}
     access-minutes: 15
-    refresh-days: 7
+    refresh-hours: 4
   superadmin:
     email: ${SUPERADMIN_EMAIL:admin@spiceroute.local}
     password: ${SUPERADMIN_PASSWORD:}

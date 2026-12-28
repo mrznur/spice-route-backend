@@ -17,18 +17,18 @@ public class AuthCookieService {
     private final boolean secure;
     private final String sameSite;
     private final long accessMinutes;
-    private final long refreshDays;
+    private final long refreshHours;
 
     public AuthCookieService(
             @Value("${app.cookie.secure:false}") boolean secure,
             @Value("${app.cookie.same-site:Strict}") String sameSite,
             @Value("${app.jwt.access-minutes}") long accessMinutes,
-            @Value("${app.jwt.refresh-days}") long refreshDays
+            @Value("${app.jwt.refresh-hours}") long refreshHours
     ) {
         this.secure = secure;
         this.sameSite = sameSite;
         this.accessMinutes = accessMinutes;
-        this.refreshDays = refreshDays;
+        this.refreshHours = refreshHours;
     }
 
     public void addAuthCookies(
@@ -42,7 +42,7 @@ public class AuthCookieService {
 
         headers.add(HttpHeaders.SET_COOKIE,
                 createCookie(REFRESH_COOKIE, refreshToken,
-                        Duration.ofDays(refreshDays)).toString());
+                        Duration.ofHours(refreshHours)).toString());
     }
 
     public void clearAuthCookies(HttpHeaders headers) {

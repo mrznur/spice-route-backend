@@ -13,7 +13,7 @@ class AuthCookieServiceTest {
     @Test
     void addAuthCookiesShouldSetSecureProductionAttributes() {
         AuthCookieService service = new AuthCookieService(
-                true, "Strict", 15, 7
+                true, "Strict", 15, 4
         );
 
         HttpHeaders headers = new HttpHeaders();
@@ -36,7 +36,7 @@ class AuthCookieServiceTest {
         assertTrue(accessCookie.contains("SameSite=Strict"));
 
         assertTrue(refreshCookie.contains("refreshToken=refresh-value"));
-        assertTrue(refreshCookie.contains("Max-Age=604800"));
+        assertTrue(refreshCookie.contains("Max-Age=14400"));
         assertTrue(refreshCookie.contains("Path=/"));
         assertTrue(refreshCookie.contains("HttpOnly"));
         assertTrue(refreshCookie.contains("Secure"));
@@ -46,7 +46,7 @@ class AuthCookieServiceTest {
     @Test
     void addAuthCookiesShouldNotSetSecureForLocalDevelopment() {
         AuthCookieService service = new AuthCookieService(
-                false, "Strict", 15, 7
+                false, "Strict", 15, 4
         );
 
         HttpHeaders headers = new HttpHeaders();

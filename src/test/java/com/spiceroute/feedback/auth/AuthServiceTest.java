@@ -198,7 +198,7 @@ class AuthServiceTest {
         // Only stub JWT methods that are actually called for SUPER_ADMIN (no restaurant check)
         when(jwt.createAccessToken(user)).thenReturn("access-token");
         when(jwt.createRefreshToken(user)).thenReturn("refresh-token");
-        when(jwt.getRefreshDays()).thenReturn(7L);
+        when(jwt.getRefreshHours()).thenReturn(4L);
 
         AuthResponse response = authService.login(
                 new LoginRequest(email, password)
@@ -227,7 +227,7 @@ class AuthServiceTest {
         // Only stub JWT methods that are actually called for MANAGER (restaurant check runs but no email verification)
         when(jwt.createAccessToken(user)).thenReturn("access-token");
         when(jwt.createRefreshToken(user)).thenReturn("refresh-token");
-        when(jwt.getRefreshDays()).thenReturn(7L);
+        when(jwt.getRefreshHours()).thenReturn(4L);
 
         AuthResponse response = authService.login(
                 new LoginRequest(email, password)
@@ -658,7 +658,7 @@ class AuthServiceTest {
     private void mockTokenGeneration(User user) {
         when(jwt.createAccessToken(user)).thenReturn("access-token");
         when(jwt.createRefreshToken(user)).thenReturn("refresh-token");
-        when(jwt.getRefreshDays()).thenReturn(7L);
+        when(jwt.getRefreshHours()).thenReturn(4L);
     }
 
     @Test
@@ -694,7 +694,7 @@ class AuthServiceTest {
         when(restaurant.getStatus()).thenReturn(RestaurantStatus.ACTIVE);
         when(jwt.createAccessToken(user)).thenReturn(newAccessToken);
         when(jwt.createRefreshToken(user)).thenReturn(newRefreshToken);
-        when(jwt.getRefreshDays()).thenReturn(7L);
+        when(jwt.getRefreshHours()).thenReturn(4L);
 
         AuthResponse response = authService.refresh(new RefreshRequest(oldRefreshToken));
 
@@ -1175,7 +1175,7 @@ void resendVerificationForUnknownEmailDoesNothing() {
         // Only stub JWT methods that are actually called for MANAGER (restaurant check runs but no email verification)
         when(jwt.createAccessToken(user)).thenReturn("access-token");
         when(jwt.createRefreshToken(user)).thenReturn("refresh-token");
-        when(jwt.getRefreshDays()).thenReturn(7L);
+        when(jwt.getRefreshHours()).thenReturn(4L);
 
         AuthResponse response = authService.login(
                 new LoginRequest(email, password)
@@ -1194,7 +1194,7 @@ void resendVerificationForUnknownEmailDoesNothing() {
 
         when(jwt.createAccessToken(user)).thenReturn("access-token");
         when(jwt.createRefreshToken(user)).thenReturn("refresh-token");
-        when(jwt.getRefreshDays()).thenReturn(7L);
+        when(jwt.getRefreshHours()).thenReturn(4L);
 
         AuthResponse response = authService.login(
                 new LoginRequest(email, password)

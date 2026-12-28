@@ -21,14 +21,14 @@ public class JwtService {
 
     private final SecretKey key;
     private final long accessMinutes;
-    private final long refreshDays;
+    private final long refreshHours;
 
     public JwtService(@Value("${app.jwt.secret}") String secret,
                       @Value("${app.jwt.access-minutes}") long accessMinutes,
-                      @Value("${app.jwt.refresh-days}") long refreshDays) {
+                      @Value("${app.jwt.refresh-hours}") long refreshHours) {
         this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
         this.accessMinutes = accessMinutes;
-        this.refreshDays = refreshDays;
+        this.refreshHours = refreshHours;
     }
 
     public String createAccessToken(User user) {
@@ -36,7 +36,7 @@ public class JwtService {
     }
 
     public String createRefreshToken(User user) {
-        return build(user, "refresh", Instant.now().plus(refreshDays, ChronoUnit.DAYS));
+        return build(user, "refresh", Instant.now().plus(refreshHours, ChronoUnit.HOURS));
     }
 
     private String build(User user, String type, Instant expiry) {
@@ -74,5 +74,5 @@ public class JwtService {
         }
     }
 
-    public long getRefreshDays() { return refreshDays; }
+    public long getRefreshHours() { return refreshHours; }
 }

@@ -491,7 +491,7 @@ public class AuthService {
         stored.setTokenHash(JwtService.hash(refreshToken));
         stored.setUserId(user.getId());
         stored.setExpiresAt(
-                Instant.now().plus(jwt.getRefreshDays(), ChronoUnit.DAYS)
+                Instant.now().plus(jwt.getRefreshHours(), ChronoUnit.HOURS)
         );
 
         refreshTokens.save(stored);

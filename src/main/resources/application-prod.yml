@@ -71,7 +71,7 @@ app:
   jwt:
     secret: ${JWT_SECRET}
     access-minutes: 15
-    refresh-days: 7
+    refresh-hours: 4
 
   cors:
     allowed-origins: ${CORS_ORIGINS}
