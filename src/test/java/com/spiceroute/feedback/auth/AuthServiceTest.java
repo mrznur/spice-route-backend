@@ -270,7 +270,6 @@ class AuthServiceTest {
         when(jwt.parse(rawToken)).thenReturn(claims);
         when(claims.get("typ", String.class)).thenReturn("refresh");
         when(claims.getIssuedAt()).thenReturn(Date.from(Instant.now().minusSeconds(60)));
-        when(claims.getIssuedAt()).thenReturn(Date.from(Instant.now().minusSeconds(60)));
         when(refreshTokens.findByTokenHash(JwtService.hash(rawToken)))
                 .thenReturn(Optional.of(storedToken));
         when(storedToken.isUsed()).thenReturn(false);
@@ -678,7 +677,6 @@ class AuthServiceTest {
 
         when(jwt.parse(oldRefreshToken)).thenReturn(claims);
         when(claims.get("typ", String.class)).thenReturn("refresh");
-        when(claims.getIssuedAt()).thenReturn(Date.from(Instant.now().minusSeconds(5 * 60 * 60)));
         when(claims.getIssuedAt()).thenReturn(Date.from(Instant.now().minusSeconds(5 * 60 * 60)));
         when(jwt.getRefreshHours()).thenReturn(4L);
 
