@@ -16,7 +16,9 @@ public interface DiningOrderItemRepository extends JpaRepository<DiningOrderItem
             SELECT oi.menu_item_id, SUM(oi.quantity)
             FROM order_items oi
             JOIN orders o ON o.id = oi.order_id
-            WHERE o.restaurant_id = :restaurantId
+            JOIN bills b ON b.dining_session_id = o.dining_session_id
+            WHERE b.status = 'PAID'
+              AND o.restaurant_id = :restaurantId
               AND o.branch_id = :branchId
               AND o.status <> 'CANCELLED'
               AND o.created_at >= :since
@@ -32,7 +34,9 @@ public interface DiningOrderItemRepository extends JpaRepository<DiningOrderItem
             SELECT oi.menu_item_id, SUM(oi.quantity)
             FROM order_items oi
             JOIN orders o ON o.id = oi.order_id
-            WHERE o.restaurant_id = :restaurantId
+            JOIN bills b ON b.dining_session_id = o.dining_session_id
+            WHERE b.status = 'PAID'
+              AND o.restaurant_id = :restaurantId
               AND o.status <> 'CANCELLED'
               AND o.created_at >= :since
               AND oi.menu_item_id IS NOT NULL
