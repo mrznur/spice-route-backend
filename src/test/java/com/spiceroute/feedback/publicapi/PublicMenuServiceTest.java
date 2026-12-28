@@ -7,6 +7,7 @@ import com.spiceroute.feedback.menu.MenuCategoryRepository;
 import com.spiceroute.feedback.menu.MenuItemRepository;
 import com.spiceroute.feedback.branch.BranchRepository;
 import com.spiceroute.feedback.table.DiningTableRepository;
+import com.spiceroute.feedback.dining.DiningOrderItemRepository;
 import com.spiceroute.feedback.restaurant.RestaurantRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,6 +28,7 @@ class PublicMenuServiceTest {
     private final MenuCategoryRepository categories = mock(MenuCategoryRepository.class);
     private final MenuItemRepository items = mock(MenuItemRepository.class);
     private final BranchMenuItemOverrideRepository overrides = mock(BranchMenuItemOverrideRepository.class);
+    private final DiningOrderItemRepository orderItems = mock(DiningOrderItemRepository.class);
 
     private final UUID restaurantId = UUID.randomUUID();
     private final UUID branchId = UUID.randomUUID();
@@ -37,7 +39,7 @@ class PublicMenuServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new PublicMenuService(tables, branches, restaurants, categories, items, overrides);
+        service = new PublicMenuService(tables, branches, restaurants, categories, items, overrides, orderItems);
 
         DiningTable table = new DiningTable();
         ReflectionTestUtils.setField(table, "id", tableId);
