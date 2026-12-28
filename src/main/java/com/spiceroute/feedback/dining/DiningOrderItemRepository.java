@@ -24,6 +24,7 @@ public interface DiningOrderItemRepository extends JpaRepository<DiningOrderItem
               AND o.created_at >= :since
               AND oi.menu_item_id IS NOT NULL
             GROUP BY oi.menu_item_id
+            HAVING COUNT(DISTINCT o.dining_session_id) >= 3
             """, nativeQuery = true)
     List<Object[]> findBranchItemSales(
             @Param("restaurantId") UUID restaurantId,
@@ -41,6 +42,7 @@ public interface DiningOrderItemRepository extends JpaRepository<DiningOrderItem
               AND o.created_at >= :since
               AND oi.menu_item_id IS NOT NULL
             GROUP BY oi.menu_item_id
+            HAVING COUNT(DISTINCT o.dining_session_id) >= 5
             """, nativeQuery = true)
     List<Object[]> findRestaurantItemSales(
             @Param("restaurantId") UUID restaurantId,
