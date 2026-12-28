@@ -292,6 +292,16 @@ public class AuthService {
             );
         }
 
+        Instant issuedAt = claims.getIssuedAt() == null
+                ? Instant.EPOCH
+                : claims.getIssuedAt().toInstant();
+        if (issuedAt.plus(jwt.getRefreshHours(), ChronoUnit.HOURS).isBefore(Instant.now())) {
+            throw new ApiException(
+                    HttpStatus.UNAUTHORIZED,
+                    "Refresh token expired"
+            );
+        }
+
         String hash = JwtService.hash(raw);
 
         RefreshToken stored = refreshTokens.findByTokenHash(hash)

@@ -33,6 +33,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.Date;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -268,6 +269,7 @@ class AuthServiceTest {
 
         when(jwt.parse(rawToken)).thenReturn(claims);
         when(claims.get("typ", String.class)).thenReturn("refresh");
+        when(claims.getIssuedAt()).thenReturn(Date.from(Instant.now().minusSeconds(60)));
         when(refreshTokens.findByTokenHash(JwtService.hash(rawToken)))
                 .thenReturn(Optional.of(storedToken));
         when(storedToken.isUsed()).thenReturn(false);
@@ -659,6 +661,26 @@ class AuthServiceTest {
         when(jwt.createAccessToken(user)).thenReturn("access-token");
         when(jwt.createRefreshToken(user)).thenReturn("refresh-token");
         when(jwt.getRefreshHours()).thenReturn(4L);
+    }
+
+    @Test
+    void refreshRejectsTokensIssuedMoreThanFourHoursAgo() {
+        String oldRefreshToken = "expired-refresh-token";
+        Claims claims = mock(Claims.class);
+
+        when(jwt.parse(oldRefreshToken)).thenReturn(claims);
+        when(claims.get("typ", String.class)).thenReturn("refresh");
+        when(claims.getIssuedAt()).thenReturn(Date.from(Instant.now().minusSeconds(5 * 60 * 60)));
+        when(jwt.getRefreshHours()).thenReturn(4L);
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> authService.refresh(new RefreshRequest(oldRefreshToken))
+        );
+
+        assertEquals(HttpStatus.UNAUTHORIZED, exception.getStatus());
+        assertEquals("Refresh token expired", exception.getMessage());
+        verifyNoInteractions(refreshTokens);
     }
 
     @Test
