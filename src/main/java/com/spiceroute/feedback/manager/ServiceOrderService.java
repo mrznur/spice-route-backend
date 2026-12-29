@@ -39,7 +39,7 @@ public class ServiceOrderService {
     @Transactional
     public KitchenTicketResponse updateKitchenStatus(UUID branchId, UUID orderId, OrderStatus next) {
         branches.requireAccessible(branchId);
-        DiningOrder order = findOrder(branchId, orderId);
+        DiningOrder order = findOrderForUpdate(branchId, orderId);
         if (order.getStatus() != OrderStatus.RECEIVED || next != OrderStatus.PREPARING) {
             throw new ApiException(HttpStatus.CONFLICT, "Kitchen staff can only start a new order.");
         }
@@ -57,7 +57,10 @@ public class ServiceOrderService {
     @Transactional
     public KitchenTicketResponse markItemReady(UUID branchId, UUID orderId, UUID itemId) {
         branches.requireAccessible(branchId);
-        DiningOrder order = findOrder(branchId, orderId);
+        // Serialize item-ready transitions on the parent order row. Without this lock,
+        // two final-item updates can each observe the other item as PREPARING and
+        // leave every item READY while the order itself remains PREPARING.
+        DiningOrder order = findOrderForUpdate(branchId, orderId);
         if (order.getStatus() != OrderStatus.PREPARING) {
             throw new ApiException(HttpStatus.CONFLICT, "Only items in a preparing order can be marked ready.");
         }
@@ -87,7 +90,7 @@ public class ServiceOrderService {
     @Transactional
     public WaiterOrderResponse markServed(UUID branchId, UUID orderId, OrderStatus next) {
         branches.requireAccessible(branchId);
-        DiningOrder order = findOrder(branchId, orderId);
+        DiningOrder order = findOrderForUpdate(branchId, orderId);
         if (order.getStatus() != OrderStatus.READY || next != OrderStatus.COMPLETED) {
             throw new ApiException(HttpStatus.CONFLICT, "Waiters can only mark ready orders as served.");
         }
@@ -96,8 +99,8 @@ public class ServiceOrderService {
         return waiterResponse(order);
     }
 
-    private DiningOrder findOrder(UUID branchId, UUID orderId) {
-        return orders.findByIdAndBranchId(orderId, branchId)
+    private DiningOrder findOrderForUpdate(UUID branchId, UUID orderId) {
+        return orders.findByIdAndBranchIdForUpdate(orderId, branchId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Order not found."));
     }
 
