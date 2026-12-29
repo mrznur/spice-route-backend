@@ -125,13 +125,17 @@ public class DiningSessionManagementService {
         }
 
         DiningBill bill = bills.findByDiningSessionId(session.getId()).orElse(null);
-        if (bill != null && bill.getStatus() == BillStatus.UNPAID
-                && payments.existsByBillIdAndStatusIn(
-                        bill.getId(),
-                        List.of(OrderPaymentStatus.PENDING, OrderPaymentStatus.REVIEW_REQUIRED))) {
+        if (bill != null && bill.getStatus() == BillStatus.UNPAID) {
+            if (payments.existsByBillIdAndStatusIn(
+                    bill.getId(),
+                    List.of(OrderPaymentStatus.PENDING, OrderPaymentStatus.REVIEW_REQUIRED))) {
+                throw new ApiException(
+                        HttpStatus.CONFLICT,
+                        "This session has a payment that is still processing or requires review.");
+            }
             throw new ApiException(
                     HttpStatus.CONFLICT,
-                    "This session has a payment that is still processing or requires review.");
+                    "The full session bill must be settled before this dining session can be closed.");
         }
 
         session.setStatus(DiningSessionStatus.CLOSED);

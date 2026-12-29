@@ -160,6 +160,38 @@ class PublicOrderServiceTest {
     }
 
     @Test
+    void checkoutCannotCreateAnotherAttemptWhenPreviousPaymentRequiresReview() {
+        DiningOrder order = new DiningOrder();
+        order.setStatus(OrderStatus.RECEIVED);
+        when(orders.findAllByDiningSessionIdOrderByCreatedAtAsc(sessionId)).thenReturn(List.of(order));
+
+        DiningBill bill = new DiningBill();
+        UUID billId = UUID.randomUUID();
+        bill.setId(billId);
+        bill.setStatus(BillStatus.UNPAID);
+        bill.setTotalBdt(new BigDecimal("640.00"));
+        when(bills.findByDiningSessionId(sessionId)).thenReturn(Optional.of(bill));
+
+        OrderPayment reviewRequired = new OrderPayment();
+        reviewRequired.setId(UUID.randomUUID());
+        reviewRequired.setBillId(billId);
+        reviewRequired.setStatus(OrderPaymentStatus.REVIEW_REQUIRED);
+        when(payments.findFirstByBillIdAndStatusOrderByCreatedAtDesc(
+                billId, OrderPaymentStatus.REVIEW_REQUIRED)).thenReturn(Optional.of(reviewRequired));
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> service.startCheckout(TOKEN, null, "new-checkout-attempt"));
+
+        assertEquals(409, exception.getStatus().value());
+        verify(payments).findFirstByBillIdAndStatusOrderByCreatedAtDesc(
+                billId, OrderPaymentStatus.REVIEW_REQUIRED);
+        verify(payments, never()).findByBillIdAndIdempotencyKey(any(), anyString());
+        verify(payments, never()).saveAndFlush(any(OrderPayment.class));
+        verifyNoInteractions(gateway);
+    }
+
+    @Test
     void callbackLocksSessionPaymentAndBillBeforeFinalizingPayment() {
         String transactionId = "SRP-LOCK-TEST";
         String validationId = "VAL-LOCK-TEST";

@@ -169,6 +169,18 @@ class DiningSessionManagementServiceTest {
     }
 
     @Test
+    void refusesToCloseSessionWhileBillIsUnpaidEvenWhenNoGatewayPaymentIsInFlight() {
+        when(payments.existsByBillIdAndStatusIn(eq(billId), anyCollection())).thenReturn(false);
+
+        ApiException exception = assertThrows(ApiException.class, () -> service.close(branchId, sessionId));
+
+        assertEquals(409, exception.getStatus().value());
+        verify(payments).existsByBillIdAndStatusIn(eq(billId), anyCollection());
+        verify(session, never()).setStatus(DiningSessionStatus.CLOSED);
+        verify(sessions, never()).save(any(DiningSession.class));
+    }
+
+    @Test
     void refusesToCloseWhileGatewayPaymentIsPendingOrUnderReview() {
         when(payments.existsByBillIdAndStatusIn(eq(billId), anyCollection())).thenReturn(true);
 

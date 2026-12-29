@@ -123,6 +123,8 @@ public class PublicOrderService {
   if(sessionOrders.stream().noneMatch(order->order.getStatus()!=OrderStatus.CANCELLED))throw new ApiException(HttpStatus.CONFLICT,"All orders in this session were cancelled and cannot be paid.");
   DiningBill bill=bills.findByDiningSessionId(session.getId()).orElseThrow();
   if(bill.getStatus()!=BillStatus.UNPAID)throw new ApiException(HttpStatus.CONFLICT,"This bill has already been paid or voided.");
+  if(payments.findFirstByBillIdAndStatusOrderByCreatedAtDesc(bill.getId(),OrderPaymentStatus.REVIEW_REQUIRED).isPresent())
+   throw new ApiException(HttpStatus.CONFLICT,"A previous payment for this bill requires manual review. A new payment attempt is blocked until the review is resolved.");
   OrderPayment existing=payments.findByBillIdAndIdempotencyKey(bill.getId(),idempotencyKey).orElse(null);
   if(existing!=null){
    if(existing.getStatus()==OrderPaymentStatus.PENDING)reconcilePendingPayment(existing);
