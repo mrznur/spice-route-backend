@@ -27,6 +27,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -38,6 +39,9 @@ class FeedbackServiceAuthorizationTest {
 
     @Mock
     private FeedbackRepository feedbacks;
+
+    @Mock
+    private FeedbackStatsRepository feedbackStats;
 
     @Mock
     private DiningTableRepository tables;
@@ -62,6 +66,7 @@ class FeedbackServiceAuthorizationTest {
     void setUp() {
         service = new FeedbackService(
                 feedbacks,
+                feedbackStats,
                 tables,
                 branches,
                 managerBranches
@@ -299,8 +304,8 @@ class FeedbackServiceAuthorizationTest {
                 () -> service.stats(branchB)
         );
 
-        verify(feedbacks, never()).aggregateRatingStats(any(), any(), anyBoolean());
-        verify(feedbacks, never()).aggregateRatingStatsForBranches(any(), any(), anySet());
+        verify(feedbackStats, never()).aggregate(any(), anyBoolean(), any(), anySet());
+        verify(feedbackStats, never()).aggregate(any(), anyBoolean(), any(), anySet());
     }
 
     @Test
@@ -315,8 +320,35 @@ class FeedbackServiceAuthorizationTest {
                 () -> service.stats(branchB)
         );
 
-        verify(feedbacks, never()).aggregateRatingStats(any(), any(), anyBoolean());
-        verify(feedbacks, never()).aggregateRatingStatsForBranches(any(), any(), anySet());
+        verify(feedbackStats, never()).aggregate(any(), anyBoolean(), any(), anySet());
+        verify(feedbackStats, never()).aggregate(any(), anyBoolean(), any(), anySet());
+    }
+
+    @Test
+    void ownerStatsUsesOnlyOwnRestaurant() {
+        authenticate(Role.OWNER, restaurantA);
+        FeedbackStatsResponse expected = new FeedbackStatsResponse(2, 4.5, 1, 1, 0, 0, 0);
+        when(feedbackStats.aggregate(restaurantA, false, null, null)).thenReturn(expected);
+
+        FeedbackStatsResponse response = service.stats(null);
+
+        assertEquals(expected, response);
+        verify(feedbackStats).aggregate(restaurantA, false, null, null);
+    }
+
+    @Test
+    void managerStatsUsesOnlyAssignedBranches() {
+        authenticate(Role.MANAGER, restaurantA);
+        when(managerBranches.findByUserId(userId))
+                .thenReturn(List.of(new ManagerBranch(userId, branchA), new ManagerBranch(userId, branchB)));
+        FeedbackStatsResponse expected = new FeedbackStatsResponse(1, 5.0, 1, 0, 0, 0, 0);
+        when(feedbackStats.aggregate(restaurantA, false, null, Set.of(branchA, branchB)))
+                .thenReturn(expected);
+
+        FeedbackStatsResponse response = service.stats(null);
+
+        assertEquals(expected, response);
+        verify(feedbackStats).aggregate(restaurantA, false, null, Set.of(branchA, branchB));
     }
 
     @Test
@@ -330,8 +362,8 @@ class FeedbackServiceAuthorizationTest {
 
         assertEquals(0, response.totalFeedback());
         assertNull(response.averageRating());
-        verify(feedbacks, never()).aggregateRatingStats(any(), any(), anyBoolean());
-        verify(feedbacks, never()).aggregateRatingStatsForBranches(any(), any(), anySet());
+        verify(feedbackStats, never()).aggregate(any(), anyBoolean(), any(), anySet());
+        verify(feedbackStats, never()).aggregate(any(), anyBoolean(), any(), anySet());
     }
 
     @Test
@@ -386,16 +418,16 @@ class FeedbackServiceAuthorizationTest {
         authenticate(Role.SUPER_ADMIN, null);
 
         // SUPER_ADMIN skips branch validation entirely, so no branch lookup occurs
-        when(feedbacks.aggregateRatingStats(null, branchB, true))
-                .thenReturn(new Object[]{0L, null, 0L, 0L, 0L, 0L, 0L});
+        when(feedbackStats.aggregate(null, true, branchB, null))
+                .thenReturn(new FeedbackStatsResponse(0, null, 0, 0, 0, 0, 0));
 
         FeedbackStatsResponse response = service.stats(branchB);
 
         assertNotNull(response);
         assertEquals(0, response.totalFeedback());
 
-        verify(feedbacks).aggregateRatingStats(null, branchB, true);
-        verify(feedbacks, never()).aggregateRatingStatsForBranches(any(), any(), anySet());
+        verify(feedbackStats).aggregate(null, true, branchB, null);
+        verify(feedbackStats, never()).aggregate(any(), anyBoolean(), any(), anySet());
         verify(branches, never()).findById(any());
         verify(managerBranches, never()).findByUserId(any());
     }

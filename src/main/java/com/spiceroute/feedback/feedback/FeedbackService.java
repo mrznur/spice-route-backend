@@ -31,17 +31,20 @@ public class FeedbackService {
             Set.of("en", "bn", "banglish");
 
     private final FeedbackRepository feedbacks;
+    private final FeedbackStatsRepository feedbackStats;
     private final DiningTableRepository tables;
     private final BranchRepository branches;
     private final ManagerBranchRepository managerBranches;
 
     public FeedbackService(
             FeedbackRepository feedbacks,
+            FeedbackStatsRepository feedbackStats,
             DiningTableRepository tables,
             BranchRepository branches,
             ManagerBranchRepository managerBranches
     ) {
         this.feedbacks = feedbacks;
+        this.feedbackStats = feedbackStats;
         this.tables = tables;
         this.branches = branches;
         this.managerBranches = managerBranches;
@@ -178,31 +181,11 @@ public class FeedbackService {
 
         validateBranchFilter(branchId, allowedBranchIds, role, restaurantId);
 
-        Object[] aggregate;
-        if (allowedBranchIds == null) {
-            aggregate = feedbacks.aggregateRatingStats(
-                    restaurantId, branchId, role == Role.SUPER_ADMIN
-            );
-        } else if (allowedBranchIds.isEmpty()) {
-            return new FeedbackStatsResponse(0, null, 0, 0, 0, 0, 0);
-        } else {
-            aggregate = feedbacks.aggregateRatingStatsForBranches(
-                    restaurantId, branchId, allowedBranchIds
-            );
-        }
-
-        long total = ((Number) aggregate[0]).longValue();
-        Double avg = aggregate[1] == null
-                ? null
-                : ((Number) aggregate[1]).doubleValue();
-
-        return new FeedbackStatsResponse(
-                total, avg,
-                ((Number) aggregate[2]).longValue(),
-                ((Number) aggregate[3]).longValue(),
-                ((Number) aggregate[4]).longValue(),
-                ((Number) aggregate[5]).longValue(),
-                ((Number) aggregate[6]).longValue()
+        return feedbackStats.aggregate(
+                restaurantId,
+                role == Role.SUPER_ADMIN,
+                branchId,
+                allowedBranchIds
         );
     }
 
