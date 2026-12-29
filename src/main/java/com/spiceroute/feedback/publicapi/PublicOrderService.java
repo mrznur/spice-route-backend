@@ -95,7 +95,7 @@ public class PublicOrderService {
    bill.setTotalBdt(bill.getTotalBdt().add(subtotal));
   }
   bills.save(bill);
-  return response(order,savedItems,bill,null);
+  return response(order,savedItems,bill,null,List.of(ticket(order,savedItems)));
  }
 
  @Transactional(readOnly=true)
@@ -111,7 +111,10 @@ public class PublicOrderService {
   OrderPayment payment=payments.findFirstByBillIdOrderByCreatedAtDesc(bill.getId()).orElse(null);
   List<DiningOrderItem> allItems=sessionOrders.stream().filter(value->value.getStatus()!=OrderStatus.CANCELLED)
     .flatMap(value->orderItems.findByOrderId(value.getId()).stream()).toList();
-  return response(order,allItems,bill,payment);
+  List<OrderResponse.OrderTicket> tickets=sessionOrders.stream()
+    .filter(value->value.getStatus()!=OrderStatus.CANCELLED)
+    .map(value->ticket(value,orderItems.findByOrderId(value.getId()))).toList();
+  return response(order,allItems,bill,payment,tickets);
  }
 
  @Transactional(noRollbackFor=ApiException.class)
@@ -216,10 +219,22 @@ public class PublicOrderService {
  private static boolean amountMatches(BigDecimal expected,String actual){try{return expected.compareTo(new BigDecimal(actual))==0;}catch(Exception e){return false;}}
  private static String blank(String s){return s==null||s.isBlank()?null:s.trim();}
  private static OrderCheckoutResponse checkoutResponse(OrderPayment p){return new OrderCheckoutResponse(p.getMerchantTransactionId(),p.getStatus().name(),p.getAmountBdt(), "BDT",p.getStatus()==OrderPaymentStatus.PENDING?p.getGatewayPageUrl():null);}
- private OrderResponse response(DiningOrder o,List<DiningOrderItem> items,DiningBill b,OrderPayment p){
-  var list=items.stream().map(i->new OrderResponse.Item(i.getMenuItemId(),i.getItemName(),i.getUnitPriceBdt(),i.getQuantity(),i.getLineTotalBdt(),i.getSpecialInstructions())).toList();
-  boolean timerVisible=o.isPreparationTimerEnabled()&&o.isCustomerTimerVisible()&&o.getStatus()==OrderStatus.PREPARING&&o.getPreparationStartedAt()!=null;
-  java.time.Instant estimatedReadyAt=timerVisible?o.getPreparationStartedAt().plusSeconds(o.getPreparationMinutes()*60L):null;
-  return new OrderResponse(o.getOrderNumber(),o.getStatus().name(),o.getCreatedAt(),list,timerVisible,o.isPreparationTimerEnabled()&&o.isCustomerTimerVisible()?o.getPreparationMinutes():null,estimatedReadyAt,new OrderResponse.Bill(b.getId(),b.getBillNumber(),b.getStatus().name(),b.getCurrency(),b.getSubtotalBdt(),b.getTotalBdt(),b.getGeneratedAt(),p==null?"NONE":p.getStatus().name(),p==null||p.getStatus()!=OrderPaymentStatus.PENDING?null:p.getGatewayPageUrl()));
+ private OrderResponse response(DiningOrder o,List<DiningOrderItem> items,DiningBill b,OrderPayment p,List<OrderResponse.OrderTicket> tickets){
+  var list=items.stream().map(this::itemResponse).toList();
+  OrderResponse.OrderTicket latest=ticket(o,orderItems.findByOrderId(o.getId()));
+  return new OrderResponse(o.getOrderNumber(),o.getStatus().name(),o.getCreatedAt(),list,latest.timerVisible(),latest.preparationMinutes(),latest.estimatedReadyAt(),
+   new OrderResponse.Bill(b.getId(),b.getBillNumber(),b.getStatus().name(),b.getCurrency(),b.getSubtotalBdt(),b.getTotalBdt(),b.getGeneratedAt(),p==null?"NONE":p.getStatus().name(),p==null||p.getStatus()!=OrderPaymentStatus.PENDING?null:p.getGatewayPageUrl()),tickets);
+ }
+ private OrderResponse.OrderTicket ticket(DiningOrder order,List<DiningOrderItem> items){
+  boolean timerVisible=order.isPreparationTimerEnabled()&&order.isCustomerTimerVisible()
+   &&order.getStatus()==OrderStatus.PREPARING&&order.getPreparationStartedAt()!=null;
+  java.time.Instant estimatedReadyAt=timerVisible
+   ?order.getPreparationStartedAt().plusSeconds(order.getPreparationMinutes()*60L):null;
+  return new OrderResponse.OrderTicket(order.getOrderNumber(),order.getStatus().name(),order.getCreatedAt(),
+   items.stream().map(this::itemResponse).toList(),timerVisible,
+   order.isPreparationTimerEnabled()&&order.isCustomerTimerVisible()?order.getPreparationMinutes():null,estimatedReadyAt);
+ }
+ private OrderResponse.Item itemResponse(DiningOrderItem item){
+  return new OrderResponse.Item(item.getMenuItemId(),item.getItemName(),item.getUnitPriceBdt(),item.getQuantity(),item.getLineTotalBdt(),item.getSpecialInstructions());
  }
 }

@@ -264,4 +264,67 @@ class PublicOrderServiceTest {
         verify(payments, never()).save(any(OrderPayment.class));
     }
 
+
+    @Test
+    void trackingReturnsEachActiveOrderWithItsOwnItemsAndKeepsTheSessionBillCombined() {
+        DiningSession session = mock(DiningSession.class);
+        when(session.getId()).thenReturn(sessionId);
+        when(sessions.findByPublicToken(TOKEN)).thenReturn(Optional.of(session));
+
+        DiningOrder first = trackingOrder("SR-FIRST", OrderStatus.COMPLETED);
+        DiningOrder second = trackingOrder("SR-SECOND", OrderStatus.PREPARING);
+        DiningOrder cancelled = trackingOrder("SR-CANCELLED", OrderStatus.CANCELLED);
+        when(orders.findAllByDiningSessionIdOrderByCreatedAtAsc(sessionId))
+                .thenReturn(List.of(first, second, cancelled));
+
+        DiningOrderItem firstItem = trackingItem(first.getId(), "Soup");
+        DiningOrderItem secondItem = trackingItem(second.getId(), "Biryani");
+        when(orderItems.findByOrderId(first.getId())).thenReturn(List.of(firstItem));
+        when(orderItems.findByOrderId(second.getId())).thenReturn(List.of(secondItem));
+        when(orderItems.findByOrderId(cancelled.getId())).thenReturn(List.of());
+
+        DiningBill bill = new DiningBill();
+        bill.setId(UUID.randomUUID());
+        bill.setBillNumber("BILL-SESSION");
+        bill.setStatus(BillStatus.UNPAID);
+        bill.setSubtotalBdt(new BigDecimal("500.00"));
+        bill.setTotalBdt(new BigDecimal("500.00"));
+        when(bills.findByDiningSessionId(sessionId)).thenReturn(Optional.of(bill));
+
+        OrderResponse response = service.getOrder(TOKEN);
+
+        assertEquals("SR-SECOND", response.orderNumber());
+        assertEquals(2, response.orders().size());
+        assertEquals("SR-FIRST", response.orders().get(0).orderNumber());
+        assertEquals(List.of("Soup"), response.orders().get(0).items().stream()
+                .map(OrderResponse.Item::name).toList());
+        assertEquals("SR-SECOND", response.orders().get(1).orderNumber());
+        assertEquals(List.of("Biryani"), response.orders().get(1).items().stream()
+                .map(OrderResponse.Item::name).toList());
+        assertEquals(List.of("Soup", "Biryani"), response.items().stream()
+                .map(OrderResponse.Item::name).toList());
+        assertEquals(new BigDecimal("500.00"), response.bill().total());
+        assertFalse(response.orders().stream().anyMatch(ticket -> "SR-CANCELLED".equals(ticket.orderNumber())));
+    }
+
+    private DiningOrder trackingOrder(String number, OrderStatus status) {
+        DiningOrder order = new DiningOrder();
+        order.setId(UUID.randomUUID());
+        order.setOrderNumber(number);
+        order.setStatus(status);
+        return order;
+    }
+
+    private DiningOrderItem trackingItem(UUID orderId, String name) {
+        DiningOrderItem item = new DiningOrderItem();
+        item.setId(UUID.randomUUID());
+        item.setOrderId(orderId);
+        item.setMenuItemId(UUID.randomUUID());
+        item.setItemName(name);
+        item.setUnitPriceBdt(new BigDecimal("250.00"));
+        item.setQuantity(1);
+        item.setLineTotalBdt(new BigDecimal("250.00"));
+        return item;
+    }
+
 }
