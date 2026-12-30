@@ -1,6 +1,6 @@
 # SpiceRoute Backend
 
-Backend API for **SpiceRoute**, a multi-tenant restaurant feedback and operations platform built with Java, Spring Boot, and PostgreSQL.
+Backend API for **SpiceRoute**, a multi-tenant restaurant operations and feedback platform built with Java, Spring Boot, and PostgreSQL. It provides the application APIs, tenant-aware access control, operational workflows, analytics, and **AI-assisted feedback analysis**.
 
 ## Technology Stack
 
@@ -9,9 +9,20 @@ Backend API for **SpiceRoute**, a multi-tenant restaurant feedback and operation
 - Spring Security and JWT authentication with refresh-token rotation
 - Spring Data JPA / Hibernate
 - PostgreSQL 16 and Flyway
-- Gemini and NVIDIA providers for AI-powered feedback summaries
+- Configurable Gemini and NVIDIA providers for AI-assisted feedback analysis and summaries
 - Springdoc OpenAPI
 - ZXing and OpenPDF for QR code generation and PDF exports
+
+## AI-assisted feedback analysis
+
+The AI summary workflow helps restaurant teams interpret customer feedback; it does not make operational decisions on their behalf.
+
+- Owners and managers can request a summary for a branch they are authorized to access.
+- A requested date range cannot exceed one year, and at least five usable feedback comments are required.
+- Feedback is sampled within a configured input budget. Detected personally identifiable information is stripped before the comments are sent to the AI provider.
+- Gemini and NVIDIA are supported through the configured `AI_PROVIDER` setting.
+- Generated summaries are stored and can be reused when the feedback input has not changed. Usage is subject to subscription limits.
+- AI-generated insights should be reviewed alongside the underlying customer feedback and business context.
 
 ## Prerequisites
 
