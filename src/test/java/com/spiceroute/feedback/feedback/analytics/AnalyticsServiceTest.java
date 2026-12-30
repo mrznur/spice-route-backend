@@ -94,6 +94,47 @@ class AnalyticsServiceTest {
     }
 
     @Test
+    void oneSidedFromDateIsBoundedAtToday() {
+        authenticate(Role.OWNER, restaurantA);
+        java.time.LocalDate from = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Dhaka")).minusDays(10);
+
+        service.summary(null, null, null, null, from, null);
+
+        ArgumentCaptor<AnalyticsFilter> captor = ArgumentCaptor.forClass(AnalyticsFilter.class);
+        verify(repository).summary(captor.capture());
+        assertEquals(from.atStartOfDay(java.time.ZoneId.of("Asia/Dhaka")).toInstant(),
+                captor.getValue().from());
+        assertEquals(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Dhaka")).plusDays(1)
+                        .atStartOfDay(java.time.ZoneId.of("Asia/Dhaka")).toInstant(),
+                captor.getValue().toExclusive());
+    }
+
+    @Test
+    void oneSidedToDateGetsMaximumSupportedLookback() {
+        authenticate(Role.OWNER, restaurantA);
+        java.time.LocalDate to = java.time.LocalDate.of(2026, 12, 30);
+
+        service.summary(null, null, null, null, null, to);
+
+        ArgumentCaptor<AnalyticsFilter> captor = ArgumentCaptor.forClass(AnalyticsFilter.class);
+        verify(repository).summary(captor.capture());
+        assertEquals(to.minusDays(731).atStartOfDay(java.time.ZoneId.of("Asia/Dhaka")).toInstant(),
+                captor.getValue().from());
+        assertEquals(to.plusDays(1).atStartOfDay(java.time.ZoneId.of("Asia/Dhaka")).toInstant(),
+                captor.getValue().toExclusive());
+    }
+
+    @Test
+    void oneSidedFromDateInFutureIsRejected() {
+        authenticate(Role.OWNER, restaurantA);
+        java.time.LocalDate future = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Dhaka")).plusDays(1);
+
+        assertThrows(ApiException.class,
+                () -> service.summary(null, null, null, null, future, null));
+        verify(repository, never()).summary(any());
+    }
+
+    @Test
     void ownerSummaryUsesOnlyOwnRestaurant() {
         authenticate(Role.OWNER, restaurantA);
 

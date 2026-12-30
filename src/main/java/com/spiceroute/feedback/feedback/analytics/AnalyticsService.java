@@ -93,9 +93,17 @@ public class AnalyticsService {
         if (minRating != null && maxRating != null && minRating > maxRating) {
             throw bad("minRating must not be greater than maxRating");
         }
-        if (from != null && to != null) {
-            if (from.isAfter(to)) throw bad("from must not be after to");
-            if (ChronoUnit.DAYS.between(from, to) > MAX_RANGE_DAYS) throw bad("Date range is too large (max 2 years)");
+        // Keep one-sided date filters bounded instead of allowing an unbounded query.
+        // With no dates, summary/branch history remains unrestricted as before.
+        if (from != null || to != null) {
+            LocalDate effectiveTo = to != null ? to : LocalDate.now(zone);
+            LocalDate effectiveFrom = from != null ? from : effectiveTo.minusDays(MAX_RANGE_DAYS);
+            if (effectiveFrom.isAfter(effectiveTo)) throw bad("from must not be after to");
+            if (ChronoUnit.DAYS.between(effectiveFrom, effectiveTo) > MAX_RANGE_DAYS) {
+                throw bad("Date range is too large (max 2 years)");
+            }
+            from = effectiveFrom;
+            to = effectiveTo;
         }
 
         // Managers are limited to their assigned branches, enforced in every query.
