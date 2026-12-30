@@ -2,6 +2,8 @@
 
 Backend API for **SpiceRoute**, a multi-tenant restaurant operations and feedback platform built with Java, Spring Boot, and PostgreSQL. It provides the application APIs, tenant-aware access control, operational workflows, analytics, and **AI-assisted feedback analysis**.
 
+**Development approach:** SpiceRoute is an **AI-assisted development project**. AI tools are used as aids for software development tasks such as exploring solutions, code review, debugging, and documentation. AI assistance complements—not replaces—engineering judgment, implementation ownership, testing, and verification.
+
 ## Technology Stack
 
 - Java 21 and Spring Boot 3.5
